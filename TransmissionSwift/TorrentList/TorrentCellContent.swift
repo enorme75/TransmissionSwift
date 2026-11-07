@@ -138,7 +138,7 @@ extension TorrentCellContent {
                 toolTip: nil,
                 accessibilityLabel: text)
         case .addedAt:
-            let text = ColumnFormatters.relativeDate(row.torrent.addedAt)
+            let text = ColumnFormatters.cellDate(row.torrent.addedAt)
             return TorrentCellContent(
                 shape: .text,
                 text: text,
@@ -417,7 +417,7 @@ extension TorrentCellContent {
                 toolTip: nil,
                 accessibilityLabel: String(localized: .TorrentList.torrentListDateCellNever))
         }
-        let text = ColumnFormatters.relativeDate(date)
+        let text = ColumnFormatters.cellDateTime(date)
         return TorrentCellContent(
             shape: .text,
             text: text,

@@ -135,6 +135,28 @@ nonisolated enum ColumnFormatters {
         String(localized: .Support.lastActivityJustNow)
     }
 
+    /// Fixed formats for the date columns: a relative render ("5 yr. ago")
+    /// hides the actual date, and a table reads better without it. Numeric
+    /// field order follows the user's locale, in step with the localisation
+    /// pass.
+    static func cellDate(_ date: Date) -> String {
+        date.formatted(
+            .dateTime
+                .day(.twoDigits)
+                .month(.twoDigits)
+                .year(.defaultDigits))
+    }
+
+    static func cellDateTime(_ date: Date) -> String {
+        date.formatted(
+            .dateTime
+                .day(.twoDigits)
+                .month(.twoDigits)
+                .year(.defaultDigits)
+                .hour()
+                .minute())
+    }
+
     static func queuePosition(_ position: Int?) -> String {
         position.map { "#\($0)" } ?? "\u{2014}"
     }
