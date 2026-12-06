@@ -33,7 +33,7 @@ struct TorrentTableRepresentable: NSViewRepresentable {
     /// row poll guard.
     var tagColors: [String: TagColor] = [:]
     var onRowAction: ((TorrentRowAction, [Torrent.ID]) -> Void)?
-    var onInspectorRequest: (() -> Void)?
+    var onInspectorRequest: ((Torrent.ID) -> Void)?
     /// Per-server "Open with…" entries (see `OpenMapping`).
     var mappings: [OpenMapping] = []
     var onOpenMapping: ((OpenMapping, [Torrent.ID]) -> Void)?
@@ -173,7 +173,7 @@ struct TorrentTableRepresentable: NSViewRepresentable {
         var labelsSupported = true
         var tagColors: [String: TagColor] = [:]
         var onRowAction: ((TorrentRowAction, [Torrent.ID]) -> Void)?
-        var onInspectorRequest: (() -> Void)?
+        var onInspectorRequest: ((Torrent.ID) -> Void)?
         var mappings: [OpenMapping] = []
         var onOpenMapping: ((OpenMapping, [Torrent.ID]) -> Void)?
         weak var rowMenu: NSMenu?
@@ -205,7 +205,7 @@ struct TorrentTableRepresentable: NSViewRepresentable {
             tagColors: [String: TagColor],
             onSortChange: ((TransmissionCore.TableColumn, Bool) -> Void)?,
             onRowAction: ((TorrentRowAction, [Torrent.ID]) -> Void)?,
-            onInspectorRequest: (() -> Void)?,
+            onInspectorRequest: ((Torrent.ID) -> Void)?,
             mappings: [OpenMapping],
             onOpenMapping: ((OpenMapping, [Torrent.ID]) -> Void)?
         ) {
@@ -318,8 +318,10 @@ struct TorrentTableRepresentable: NSViewRepresentable {
         }
 
         @objc func doubleClicked(_ sender: Any?) {
-            guard let tableView, tableView.clickedRow >= 0 else { return }
-            onInspectorRequest?()
+            guard let tableView, tableView.clickedRow >= 0,
+                displayedRows.indices.contains(tableView.clickedRow)
+            else { return }
+            onInspectorRequest?(displayedRows[tableView.clickedRow].id)
         }
 
         @objc func contextMenuItemClicked(_ sender: NSMenuItem) {

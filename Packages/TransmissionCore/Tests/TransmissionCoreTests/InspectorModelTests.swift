@@ -117,6 +117,8 @@ struct InspectorModelTests {
         list.selectedTorrentIDs = [torrents[0].id]
         let model = InspectorModel(list: list, defaults: try ephemeralDefaults())
         model.connect(reading: service)
+        // The poll gate is visible-only, and a fresh install starts collapsed.
+        model.isVisible = true
 
         model.tab = .peers
         await model.poll()
@@ -141,6 +143,8 @@ struct InspectorModelTests {
         model.connect(reading: reader)
         let id = MockFixtures.torrents()[0].id
         list.selectedTorrentIDs = [id]
+        // The poll gate is visible-only, and a fresh install starts collapsed.
+        model.isVisible = true
 
         await model.poll()
         #expect(model.detail == nil)

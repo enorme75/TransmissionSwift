@@ -138,7 +138,7 @@ extension TorrentCellContent {
                 toolTip: nil,
                 accessibilityLabel: text)
         case .addedAt:
-            let text = ColumnFormatters.relativeDate(row.torrent.addedAt)
+            let text = ColumnFormatters.cellDate(row.torrent.addedAt)
             return TorrentCellContent(
                 shape: .text,
                 text: text,
@@ -197,16 +197,22 @@ extension TorrentCellContent {
                 accessibilityLabel: String(
                     localized: .TorrentList.torrentListAvailablePeersCellLabel(count: row.torrent.availablePeerCount)))
         case .seeds:
-            let text = row.torrent.seedCount > 0 ? "\(row.torrent.seedCount)" : "\u{2014}"
+            // Active seeds over announced seeders: the numerator is the peers
+            // currently sending to us (the list poll carries no
+            // connected-seed count), the denominator the seeders the trackers
+            // announced.
+            let active = row.torrent.peersSendingToUs
+            let announced = row.torrent.seedCount
+            let text =
+                active == 0 && announced == 0 ? "\u{2014}" : "\(active)/\(announced)"
             return TorrentCellContent(
                 shape: .text,
                 text: text,
                 font: monoDigitFont,
-                color: row.torrent.seedCount > 0 ? .secondaryLabelColor : .tertiaryLabelColor,
+                color: announced > 0 ? .secondaryLabelColor : .tertiaryLabelColor,
                 alignment: .right,
-                toolTip: nil,
-                accessibilityLabel: String(
-                    localized: .TorrentList.torrentListSeedsCellLabel(count: row.torrent.seedCount)))
+                toolTip: "\(active) seeds sending now, \(announced) seeders announced",
+                accessibilityLabel: "\(active) sending seeds, \(announced) announced seeds")
         case .status:
             let (color, text) = statusContent(row.torrent.status)
             return TorrentCellContent(
@@ -417,7 +423,7 @@ extension TorrentCellContent {
                 toolTip: nil,
                 accessibilityLabel: String(localized: .TorrentList.torrentListDateCellNever))
         }
-        let text = ColumnFormatters.relativeDate(date)
+        let text = ColumnFormatters.cellDateTime(date)
         return TorrentCellContent(
             shape: .text,
             text: text,

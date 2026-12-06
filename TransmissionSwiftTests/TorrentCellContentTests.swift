@@ -29,10 +29,14 @@ struct TorrentCellContentTests {
         let torrent = makeTableTorrent(progress: 0.42)
         let content = TorrentCellContent.make(
             for: .progress, row: TorrentRowDisplay(torrent), downloadDirectoryBase: nil)
+        // The percent follows the user's locale ("42 %" in French), so the
+        // expectation formats the same way instead of pinning en_US copy.
+        let percent = torrent.displayProgress.formatted(
+            .percent.precision(.fractionLength(0)))
         #expect(content.shape == .progress)
         #expect(content.progressValue == 0.42)
-        #expect(content.percentText == "42%")
-        #expect(content.accessibilityLabel == "42%")
+        #expect(content.percentText == percent)
+        #expect(content.accessibilityLabel == percent)
         #expect(content.progressTint == torrent.status.nsDisplayColor)
     }
 
@@ -41,6 +45,22 @@ struct TorrentCellContentTests {
             for: .label, row: TorrentRowDisplay(makeTableTorrent()), downloadDirectoryBase: nil)
         #expect(content.shape == .text)
         #expect(content.text == "\u{2014}")
+    }
+
+    @Test func cellContent_seedsShowsActiveOverAnnounced() {
+        var torrent = makeTableTorrent()
+        torrent.peersSendingToUs = 3
+        torrent.seedCount = 17
+        let content = TorrentCellContent.make(
+            for: .seeds, row: TorrentRowDisplay(torrent), downloadDirectoryBase: nil)
+        #expect(content.shape == .text)
+        #expect(content.text == "3/17")
+        #expect(content.accessibilityLabel == "3 sending seeds, 17 announced seeds")
+
+        // A swarm that announced nothing renders an em dash, not "0/0".
+        let idle = TorrentCellContent.make(
+            for: .seeds, row: TorrentRowDisplay(makeTableTorrent()), downloadDirectoryBase: nil)
+        #expect(idle.text == "\u{2014}")
     }
 
     @Test func cellContent_labelWithTagsUsesPillsAndColours() {
