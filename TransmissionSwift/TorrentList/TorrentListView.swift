@@ -36,8 +36,15 @@ struct TorrentListView: View {
             onRowAction: { action, ids in
                 store.perform(action, ids: ids)
             },
-            onInspectorRequest: {
-                store.inspector.isVisible = true
+            onInspectorRequest: { id in
+                // The click half of the double click has already selected the
+                // clicked torrent; the inspector follows unless it already
+                // shows that torrent, in which case it collapses.
+                let inspector = store.inspector
+                inspector.isVisible = InspectorDoubleClick.isVisible(
+                    currentlyVisible: inspector.isVisible,
+                    inspectedTorrentID: inspector.detail?.id,
+                    clickedID: id)
             },
             mappings: profileStore.activeProfile.map { mappingStore.mappings(for: $0) } ?? [],
             onOpenMapping: { mapping, ids in
@@ -88,5 +95,17 @@ extension TorrentStore {
         case .setLocation: openSetLocation(for: ids)
         case .rename: if let id = ids.first { openRenameTorrent(for: id) }
         }
+    }
+}
+
+/// Pure decision for the row double-click: the inspector follows the newly
+/// selected torrent, unless it already shows that torrent — then it collapses.
+nonisolated enum InspectorDoubleClick {
+    static func isVisible(
+        currentlyVisible: Bool,
+        inspectedTorrentID: Torrent.ID?,
+        clickedID: Torrent.ID
+    ) -> Bool {
+        !(currentlyVisible && inspectedTorrentID == clickedID)
     }
 }
