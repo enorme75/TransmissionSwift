@@ -87,7 +87,6 @@ struct PreferencesView: View {
         case .speed: SpeedPrefsPane()
         case .transfers: TransfersPrefsPane()
         case .network: NetworkPrefsPane()
-        case .updates: UpdatesPrefsPane()
         case .developer: DeveloperPrefsPane()
         case .tags: TagsPrefsPane()
         case .mappings: MappingsPrefsPane()
@@ -121,11 +120,11 @@ struct PreferencesView: View {
 /// so "Server Settings…" can deep-link to a specific pane without depending on
 /// the sidebar order.
 enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
-    case general, servers, speed, transfers, network, updates, developer, tags, mappings
+    case general, servers, speed, transfers, network, developer, tags, mappings
 
     /// App-local prefs, with the server list last.
     static var applicationTabs: [PrefsTab] {
-        [.general, .tags, .updates, .developer, .mappings, .servers]
+        [.general, .tags, .developer, .mappings, .servers]
     }
     /// Daemon-side settings for the active server.
     static var serverTabs: [PrefsTab] { [.speed, .transfers, .network] }
@@ -152,7 +151,6 @@ enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
         case .speed: return String(localized: .Preferences.preferencesTabSpeed)
         case .transfers: return String(localized: .Preferences.preferencesTabTransfers)
         case .network: return String(localized: .Preferences.preferencesTabNetwork)
-        case .updates: return String(localized: .Preferences.preferencesTabUpdates)
         case .developer: return String(localized: .Preferences.preferencesTabDeveloper)
         case .tags: return String(localized: .Preferences.preferencesTabLabels)
         case .mappings: return String(localized: .Preferences.preferencesTabMappings)
@@ -166,7 +164,6 @@ enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
         case .speed: return "gauge"
         case .transfers: return "arrow.up.arrow.down"
         case .network: return "globe"
-        case .updates: return "arrow.down.circle"
         case .developer: return "wrench.and.screwdriver"
         case .tags: return "tag"
         case .mappings: return "arrow.up.forward.square"

@@ -3711,24 +3711,6 @@
         }
       }
     },
-    "preferences.tab.updates": {
-      "comment": "Name of the app updates pane, in the Settings window sidebar and as the pane title.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updates"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更新"
-          }
-        }
-      }
-    },
     "serverEditor.addButton": {
       "comment": "Confirm button of the server editor sheet when adding a server.",
       "extractionState": "manual",
@@ -5111,42 +5093,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "生效时段"
-          }
-        }
-      }
-    },
-    "updatesPrefs.checkOnStartupToggle": {
-      "comment": "Toggle in the Updates settings pane that checks for a new app version at launch.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for updates on startup"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启动时检查更新"
-          }
-        }
-      }
-    },
-    "updatesPrefs.prereleasesToggle": {
-      "comment": "Toggle in the Updates settings pane that also offers beta versions.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Include pre-release versions"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "包含预发布版本"
           }
         }
       }

@@ -667,24 +667,6 @@
         }
       }
     },
-    "menu.app.checkForUpdates": {
-      "comment": "Item in the app menu that checks for a newer version of the app.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check for Updates…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检查更新…"
-          }
-        }
-      }
-    },
     "menu.app.preferences": {
       "comment": "Item in the app menu that opens the Settings window.",
       "extractionState": "manual",
@@ -1955,6 +1937,26 @@
             "value": "%1$#@torrents@ · %2$#@active@"
           },
           "substitutions": {
+            "active": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld active"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld active"
+                    }
+                  }
+                }
+              }
+            },
             "torrents": {
               "argNum": 1,
               "formatSpecifier": "lld",
@@ -1974,26 +1976,6 @@
                   }
                 }
               }
-            },
-            "active": {
-              "argNum": 2,
-              "formatSpecifier": "lld",
-              "variations": {
-                "plural": {
-                  "one": {
-                    "stringUnit": {
-                      "state": "translated",
-                      "value": "%lld active"
-                    }
-                  },
-                  "other": {
-                    "stringUnit": {
-                      "state": "translated",
-                      "value": "%lld active"
-                    }
-                  }
-                }
-              }
             }
           }
         },
@@ -2003,20 +1985,6 @@
             "value": "%1$#@torrents@ · %2$#@active@"
           },
           "substitutions": {
-            "torrents": {
-              "argNum": 1,
-              "formatSpecifier": "lld",
-              "variations": {
-                "plural": {
-                  "other": {
-                    "stringUnit": {
-                      "state": "translated",
-                      "value": "%lld 个种子"
-                    }
-                  }
-                }
-              }
-            },
             "active": {
               "argNum": 2,
               "formatSpecifier": "lld",
@@ -2026,6 +1994,20 @@
                     "stringUnit": {
                       "state": "translated",
                       "value": "%lld 个活动"
+                    }
+                  }
+                }
+              }
+            },
+            "torrents": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld 个种子"
                     }
                   }
                 }

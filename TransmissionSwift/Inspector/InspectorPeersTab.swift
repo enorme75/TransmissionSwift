@@ -21,9 +21,9 @@ struct InspectorPeersTab: View {
             .overlay {
                 if torrent.peers.isEmpty {
                     ContentUnavailableView(
-                        "No Peers",
+                        String(localized: .Inspector.peersEmptyTitle),
                         systemImage: "person.2.slash",
-                        description: Text("No peers are connected right now.")
+                        description: Text(String(localized: .Inspector.peersEmptyMessage))
                     )
                 }
             }

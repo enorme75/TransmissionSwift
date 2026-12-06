@@ -1551,60 +1551,6 @@
         }
       }
     },
-    "peers.peerColumn": {
-      "comment": "Column header in the inspector's Peers tab for the peer's address and client.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Peer"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Peer"
-          }
-        }
-      }
-    },
-    "peers.speedAccessibilityLabel": {
-      "comment": "Accessibility label of a peer's speed cell in the inspector's Peers tab. The placeholders are the formatted download and upload speeds (for example 1.2 MB/s).",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Down %1$(download)@, up %2$(upload)@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载 %1$(download)@，上传 %2$(upload)@"
-          }
-        }
-      }
-    },
-    "peers.speedColumn": {
-      "comment": "Column header in the inspector's Peers tab for the download and upload speed of each peer.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Speed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "速度"
-          }
-        }
-      }
-    },
     "trackers.actionsHelp": {
       "comment": "Tooltip of the actions menu button on a tracker card in the inspector's Trackers tab.",
       "extractionState": "manual",

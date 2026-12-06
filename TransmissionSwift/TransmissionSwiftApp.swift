@@ -10,7 +10,6 @@
 //
 
 import AppKit
-import Sparkle
 import SwiftUI
 import TransmissionCore
 import os
@@ -33,7 +32,6 @@ struct TransmissionSwiftApp: App {
     @State private var tagColorStore: TagColorStore
     private let snapshotPath: String?
     private let disableOnboarding: Bool
-    private let updateService = UpdateService()
 
     init() {
         UserDefaults.standard.register(defaults: [
@@ -45,9 +43,6 @@ struct TransmissionSwiftApp: App {
             PreferenceKeys.badgeAppIcon: false,
             PreferenceKeys.sendCrashReports: false,
         ])
-        #if PRERELEASE
-        UserDefaults.standard.register(defaults: [PreferenceKeys.includePrereleases: true])
-        #endif
 
         // A frame saved on a display that is gone, or before a resolution
         // change, comes back on every launch; macOS 27 can throw while placing
@@ -247,7 +242,7 @@ struct TransmissionSwiftApp: App {
             EditCommands(torrentStore: torrentStore)
             TorrentCommands(torrentStore: torrentStore)
             ViewCommands(torrentStore: torrentStore)
-            AboutCommands(updateService: updateService)
+            AboutCommands()
             PreferencesCommands()
             ServerCommands(profileStore: profileStore)
             HelpCommands(torrentStore: torrentStore)
@@ -513,16 +508,12 @@ nonisolated func selectedMagnetLinksText(
 // MARK: - About commands
 
 private struct AboutCommands: Commands {
-    let updateService: UpdateService
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button(.App.menuAppAbout) {
                 openWindow(id: "about")
-            }
-            Button(.App.menuAppCheckForUpdates) {
-                updateService.checkForUpdates(nil)
             }
         }
     }

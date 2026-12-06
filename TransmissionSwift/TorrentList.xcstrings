@@ -1461,42 +1461,6 @@
         }
       }
     },
-    "torrentList.seedsCell.label": {
-      "comment": "Accessibility label of a Seeds cell in the torrent list. The placeholder is the number of seeds in the swarm.",
-      "extractionState": "manual",
-      "localizations": {
-        "en-GB": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$(count)lld seed"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$(count)lld seeds"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$(count)lld 个种子"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "torrentList.sizeWhenDoneCell.label": {
       "comment": "VoiceOver label of a cell in the torrent table: the size of the wanted files once complete. The placeholder is a formatted size, such as 1.2 GB.",
       "extractionState": "manual",

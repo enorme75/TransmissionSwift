@@ -36,6 +36,7 @@ All merged into `main` (via `feature/peers-columns-port-v2`), one commit each:
 | Configurable peers table (`PeersTableRepresentable`) in the inspector | Ported from the old `feature/peers-table-columns` branch: resize/reorder/show-hide columns, autosave layout (`inspectorPeersTableColumns`), persisted sort, `PeerSorter` pure sort + tests. Merged with upstream's GeoIP: resolved codes feed the cells through `countryCodes` on every `updateNSView`. |
 | Peer country chips render as **flag emoji** (upstream's `countryFlagEmoji`), code chip as fallback | Matches upstream's visual, keeps the AppKit cell design. VoiceOver reads the ISO code. |
 | Seeds column shows `active/announced` (`peersSendingToUs`/`seedCount`), em dash when both zero | The numerator is the only live seeds count available in the list poll; a true connected-seed count would require `peers` in `listFields` (rejected — inspector-only by design, heavy payload). |
+| **No update check**: Sparkle wiring removed (UpdateService, the Check for Updates menu item, the Updates preferences pane, the orphaned catalogue keys) | Sparkle's feed points at jvacek's appcast: accepting an update would overwrite the fork with upstream and drop every feature in this table. The Sparkle framework stays embedded but inert; a future upstream merge may need the same removal replayed. |
 
 `peersSendingToUs` also participates in `TorrentRowDisplay` equality, and the
 drift test (`TorrentRowDisplayTests`) mutates it alongside `seedCount`.
