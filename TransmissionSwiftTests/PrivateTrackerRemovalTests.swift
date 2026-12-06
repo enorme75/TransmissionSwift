@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionCore
@@ -27,8 +31,7 @@ struct PrivateTrackerRemovalTests {
                     tier: 0,
                     host: "tracker\(index).example",
                     announce: "https://tracker\(index).example/announce",
-                    state: .working,
-                    statusMessage: "",
+                    announceStatus: .working(lastAnnounce: nil),
                     seedCount: 1,
                     leechCount: 1,
                     downloadCount: 1

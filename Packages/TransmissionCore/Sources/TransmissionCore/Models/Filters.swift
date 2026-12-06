@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 extension String {
@@ -25,7 +29,7 @@ public enum LabelFilter {
 }
 
 /// Return `folder` relative to `base`, or `folder` unchanged when it isn't
-/// nested under `base` or `base` is nil. Trailing slashes are normalized first.
+/// nested under `base` or `base` is nil. Trailing slashes are normalised first.
 public func relativeDownloadFolder(_ folder: String, relativeTo base: String?) -> String {
     let path = folder.normalizedDownloadPath
     guard let base, !base.isEmpty else { return path }
@@ -160,9 +164,15 @@ public struct TorrentFilterSelection: Hashable, Sendable {
 
 /// The status-section rows in the sidebar. `.all` matches every torrent;
 /// `.active` matches torrents with a live transfer (a peer or webseed moving
-/// data in either direction) or currently verifying — the same meaning the
-/// Transmission web and GTK clients give "Active". Idle seeds and stalled
-/// downloads are not active.
+/// data in either direction) or being verified — the same meaning the
+/// Transmission web client gives "Active". Idle seeds, stalled downloads and
+/// the verify queue are not active.
+///
+/// Every row except Error reads the daemon's `activity`, so the buckets
+/// overlap the way Transmission's web client does: an errored torrent also
+/// shows under what it is doing, and a torrent stopped at its seed limit
+/// shows under Paused. `.checking` covers the verify queue too; `.queued` is
+/// transfer waits only.
 public enum TorrentStatusFilter: String, Hashable, Sendable, CaseIterable, Codable {
     case all, downloading, seeding, active, paused, checking, queued, error
 }
@@ -173,11 +183,11 @@ extension TorrentStatusFilter {
         switch self {
         case .all: return true
         case .active: return torrent.isActive
-        case .downloading: return torrent.status == .downloading
-        case .seeding: return torrent.status == .seeding
-        case .paused: return torrent.status == .paused
-        case .checking: return torrent.status == .checking
-        case .queued: return torrent.status == .queued
+        case .downloading: return torrent.activity == .downloading
+        case .seeding: return torrent.activity == .seeding
+        case .paused: return torrent.isStopped
+        case .checking: return torrent.activity.isVerify
+        case .queued: return torrent.activity == .downloadQueued || torrent.activity == .seedQueued
         case .error: return torrent.status == .error
         }
     }
@@ -211,11 +221,13 @@ public struct FilterFacets: Sendable, Hashable {
         Dictionary(grouping: values, by: { $0 })
             .map { FacetEntry(name: $0.key, count: $0.value.count) }
             .sorted { lhs, rhs in
-                lhs.count != rhs.count ? lhs.count > rhs.count : lhs.name < rhs.name
+                lhs.count != rhs.count
+                    ? lhs.count > rhs.count
+                    : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
             }
     }
 
-    /// Folder rollup: paths are normalized and made relative to the default
+    /// Folder rollup: paths are normalised and made relative to the default
     /// download directory, then sorted alphabetically (the empty relative path
     /// for torrents in the default directory sorts first).
     private static func folderEntries(_ folders: [String], relativeTo base: String?) -> [FacetEntry] {
@@ -259,8 +271,15 @@ extension Torrent {
     /// Sortable key for the Label column.
     public var labelSortKey: String { labels.joined(separator: ", ") }
 
-    /// Sortable key for the Error column.
-    public var errorMessageSortKey: String { errorMessage ?? "" }
+    /// Sortable key for the Error column: the daemon's own wording, so it
+    /// doesn't depend on the app's copy.
+    public var errorSortKey: String {
+        switch error {
+        case nil: ""
+        case .daemon(let code, let message): message.isEmpty ? String(code) : message
+        case .allTrackersFailed(let reasons): reasons.joined(separator: "\n")
+        }
+    }
 
     /// Sortable key for the Queue column.
     public var queuePositionSortKey: Int { queuePosition ?? Int.max }

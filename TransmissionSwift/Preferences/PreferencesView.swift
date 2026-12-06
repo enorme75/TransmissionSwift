@@ -1,3 +1,8 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
 import SwiftUI
 import TransmissionCore
 
@@ -26,7 +31,7 @@ struct PreferencesView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: $selection) {
-                Section("Application") {
+                Section(.Preferences.preferencesSidebarApplicationSection) {
                     ForEach(PrefsTab.applicationTabs) { tab in
                         Label(tab.title, systemImage: tab.systemImage)
                             .tag(tab)
@@ -60,6 +65,7 @@ struct PreferencesView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 760, minHeight: 480)
+        .background(WindowMenuExcluder())
         .onAppear {
             if let tab = PrefsTab(rawValue: pendingTab) {
                 selection = tab
@@ -105,9 +111,9 @@ struct PreferencesView: View {
     /// "Server (Home NAS)" — the server panes act on the active profile.
     private var serverSectionTitle: String {
         if let label = profileStore.activeProfile?.label, !label.isEmpty {
-            return "Server (\(label))"
+            return String(localized: .Preferences.preferencesSidebarServerSectionNamed(name: label))
         }
-        return "Server"
+        return String(localized: .Preferences.preferencesSidebarServerSection)
     }
 }
 
@@ -130,8 +136,10 @@ enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
     var help: String? {
         switch self {
         case .mappings:
-            return
-                "A mapping describes how a server's download folders are reachable from this Mac, so a torrent's context menu can open them in an external app. Mappings are app-wide; each one lists the servers it applies to."
+            return String(
+                localized:
+                    .Preferences.preferencesMappingsHelp
+            )
         default:
             return nil
         }
@@ -139,15 +147,15 @@ enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: return "General"
-        case .servers: return "Servers"
-        case .speed: return "Speed"
-        case .transfers: return "Transfers"
-        case .network: return "Network"
-        case .updates: return "Updates"
-        case .developer: return "Developer"
-        case .tags: return "Tags"
-        case .mappings: return "Mappings"
+        case .general: return String(localized: .Preferences.preferencesTabGeneral)
+        case .servers: return String(localized: .Preferences.preferencesTabServers)
+        case .speed: return String(localized: .Preferences.preferencesTabSpeed)
+        case .transfers: return String(localized: .Preferences.preferencesTabTransfers)
+        case .network: return String(localized: .Preferences.preferencesTabNetwork)
+        case .updates: return String(localized: .Preferences.preferencesTabUpdates)
+        case .developer: return String(localized: .Preferences.preferencesTabDeveloper)
+        case .tags: return String(localized: .Preferences.preferencesTabLabels)
+        case .mappings: return String(localized: .Preferences.preferencesTabMappings)
         }
     }
 
@@ -166,6 +174,22 @@ enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
     }
 }
 
+/// The preferences scene has an empty title (the pane draws its own header), so
+/// its Window-menu entry would be an unreadable blank line. Settings windows are
+/// excluded from the Window menu on macOS anyway.
+struct WindowMenuExcluder: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { ExcludedWindowView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class ExcludedWindowView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.isExcludedFromWindowsMenu = true
+        }
+    }
+}
+
+#if DEBUG
 #Preview("Preferences — Connected") {
     PreferencesView()
         .environment(prefsPreviewProfileStore)
@@ -176,3 +200,4 @@ enum PrefsTab: String, Hashable, CaseIterable, Identifiable {
         .environment(TagColorStore())
         .frame(width: 700, height: 560)
 }
+#endif

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// `UserDefaults` keys for the app preferences. The app binds most of these with
@@ -8,6 +12,9 @@ public enum PreferenceKeys {
     // Downloads
     public static let showAddDialogBeforeAdding = "showAddDialogBeforeAdding"
     public static let deleteTorrentFileAfterAdding = "deleteTorrentFileAfterAdding"
+    /// Whether the Add Torrent sheet's file list is expanded. Persisted so the
+    /// choice survives across sheets and launches.
+    public static let addTorrentFilesExpanded = "addTorrentFilesExpanded"
 
     // General
     public static let startMinimized = "startMinimized"
@@ -34,6 +41,7 @@ public enum PreferenceKeys {
     // Window / navigation
     public static let inspectorWidth = "inspectorWidth"
     public static let inspectorVisible = "inspectorVisible"
+    public static let sidebarVisible = "sidebarVisible"
     public static let prefsPendingNavTab = "prefsPendingNavTab"
 
     // Sidebar section expansion

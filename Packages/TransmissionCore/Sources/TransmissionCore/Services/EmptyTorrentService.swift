@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import TransmissionRPC
 
@@ -30,6 +34,6 @@ public struct EmptyTorrentService: TorrentReading {
     public func isPortOpen() async -> Bool? { true }
 
     public func inspectorData(for id: Torrent.ID) async throws -> Torrent {
-        throw TransmissionError.serverError("No server connected")
+        throw TorrentServiceError.notConnected
     }
 }

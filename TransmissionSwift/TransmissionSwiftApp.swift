@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //
 //  TransmissionSwiftApp.swift
 //  TransmissionSwift
@@ -15,9 +19,15 @@ private let logger = Logger(subsystem: "net.jvacek.TransmissionSwift", category:
 
 @main
 struct TransmissionSwiftApp: App {
+    /// The main scene's id, and the name AppKit autosaves its frame under.
+    static let mainWindowID = "main"
+    /// The product name. Not copy, so it stays out of the catalogue.
+    static let appName = "TransmissionSwift"
+
     @State private var profileStore: ServerProfileStore
     @State private var mappingStore: OpenMappingStore
     @State private var torrentStore: TorrentStore
+    @State private var connection: ConnectionCoordinator
     @State private var faviconStore = FaviconStore()
     @State private var geoipStore = GeoIPStore()
     @State private var tagColorStore: TagColorStore
@@ -39,6 +49,11 @@ struct TransmissionSwiftApp: App {
         UserDefaults.standard.register(defaults: [PreferenceKeys.includePrereleases: true])
         #endif
 
+        // A frame saved on a display that is gone, or before a resolution
+        // change, comes back on every launch; macOS 27 can throw while placing
+        // one that no longer fits, killing the app during its first layout.
+        RestoredWindowFrame.clampToDisplays(named: Self.mainWindowID)
+
         let args = CommandLine.arguments
 
         // Start opt-in crash reporting as early as possible so launch-time
@@ -54,6 +69,13 @@ struct TransmissionSwiftApp: App {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { CrashReporting.crashForTesting() }
         } else if args.contains("--crash-test-send") {
             CrashReporting.startForTesting()
+        }
+        // UI tests on a small display: with all three columns the toolbar holds
+        // the window wider than the screen, and a running window keeps that
+        // minimum after the sidebar collapses, so start with it hidden. Stored
+        // like the user's own choice so ⌃⌘S still toggles it.
+        if args.contains("--ui-test-hide-sidebar") {
+            UserDefaults.standard.set(false, forKey: PreferenceKeys.sidebarVisible)
         }
         #endif
 
@@ -113,7 +135,8 @@ struct TransmissionSwiftApp: App {
         if let snapshotPath {
             do {
                 let snapshotService = try SnapshotTorrentService(
-                    fileURL: URL(fileURLWithPath: snapshotPath))
+                    fileURL: URL(fileURLWithPath: snapshotPath),
+                    options: Self.parseReplayOptions(from: args))
                 // Colours are captured in the snapshot, so replay shows the same
                 // assignments without touching the user's real prefs.
                 snapshotTagColors = snapshotService.tagColors
@@ -127,8 +150,19 @@ struct TransmissionSwiftApp: App {
         } else {
             service = EmptyTorrentService()
         }
-        let store = TorrentStore(service: service)
+        // Replay sorts in memory, starting from the saved sort, so clicking a
+        // header behaves as it does live without overwriting the real preference.
+        let store =
+            snapshotPath == nil
+            ? TorrentStore(service: service)
+            : TorrentStore(
+                service: service,
+                tablePreferences: InMemoryTablePreferencesStore(
+                    UserDefaultsTablePreferencesStore().tablePreferences))
         self._torrentStore = State(wrappedValue: store)
+        // Owned by the app so closing the main window does not rebuild the
+        // connect flow (and re-read the Keychain) when it reopens.
+        self._connection = State(wrappedValue: ConnectionCoordinator(store: store))
 
         // Snapshot replay seeds a synthetic profile so the title bar / server
         // switcher have a label. Prefer the name the snapshot carries (tests set a
@@ -137,7 +171,7 @@ struct TransmissionSwiftApp: App {
             let filename =
                 URL(fileURLWithPath: snapshotPath).deletingPathExtension().lastPathComponent
             let label =
-                snapshotServerName.flatMap { $0.isEmpty ? nil : $0 } ?? "Snapshot — \(filename)"
+                snapshotServerName.flatMap { $0.isEmpty ? nil : $0 } ?? "Snapshot: \(filename)"
             try? profileStore.add(ServerProfile(label: label, host: "snapshot", port: 0))
         }
         self._profileStore = State(wrappedValue: profileStore)
@@ -157,6 +191,21 @@ struct TransmissionSwiftApp: App {
         self._tagColorStore = State(wrappedValue: tagColorStore)
     }
 
+    /// `--snapshot-poll <seconds>` makes replay tick like a live daemon;
+    /// `--snapshot-latency <seconds>` delays each simulated response, like a slow
+    /// server. Both default to off (a frozen replay).
+    static func parseReplayOptions(from args: [String]) -> SnapshotReplayOptions {
+        func seconds(after flag: String) -> Duration? {
+            guard let index = args.firstIndex(of: flag), args.indices.contains(index + 1),
+                let value = Double(args[index + 1]), value >= 0
+            else { return nil }
+            return .milliseconds(Int(value * 1000))
+        }
+        return SnapshotReplayOptions(
+            pollInterval: seconds(after: "--snapshot-poll").flatMap { $0 > .zero ? $0 : nil },
+            latency: seconds(after: "--snapshot-latency") ?? .zero)
+    }
+
     /// Extracts the snapshot path from `--snapshot <path>` or `--snapshot=<path>`.
     private static func parseSnapshotPath(from args: [String]) -> String? {
         if let index = args.firstIndex(of: "--snapshot"), args.indices.contains(index + 1) {
@@ -169,9 +218,9 @@ struct TransmissionSwiftApp: App {
     }
 
     var body: some Scene {
-        Window("TransmissionSwift", id: "main") {
+        Window(Self.appName, id: Self.mainWindowID) {
             ContentView(
-                store: torrentStore,
+                connection: connection,
                 snapshotMode: snapshotPath != nil,
                 disableOnboarding: disableOnboarding
             )
@@ -195,25 +244,28 @@ struct TransmissionSwiftApp: App {
         }
         .commands {
             FileCommands(torrentStore: torrentStore)
+            EditCommands(torrentStore: torrentStore)
+            TorrentCommands(torrentStore: torrentStore)
+            ViewCommands(torrentStore: torrentStore)
             AboutCommands(updateService: updateService)
             PreferencesCommands()
             ServerCommands(profileStore: profileStore)
             HelpCommands(torrentStore: torrentStore)
         }
 
-        Window("About TransmissionSwift", id: "about") {
+        Window(.App.aboutWindowTitle, id: "about") {
             AboutView()
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
         // A plain Window (not the Settings scene): on macOS 26 the Settings scene
-        // always renders an unremovable "<App name> Settings" centered title. A
+        // always renders an unremovable "<App name> Settings" centred title. A
         // regular window hosting PreferencesView's NavigationSplitView gets the
         // Xcode-Settings look — traffic lights inside the sidebar's glass card.
         // The title is blank: the detail column draws its own pane title in a
         // material inset bar, so a window title would just double it.
-        Window("", id: "preferences") {
+        Window(Text(verbatim: ""), id: "preferences") {
             PreferencesView()
                 .environment(profileStore)
                 .environment(mappingStore)
@@ -237,17 +289,225 @@ private struct FileCommands: Commands {
 
     var body: some Commands {
         CommandGroup(before: .newItem) {
-            Button("Add Torrent…") {
+            Button(.App.menuFileAddTorrent) {
                 torrentStore.openAddSheet()
             }
             .keyboardShortcut("o", modifiers: .command)
 
-            Button("Add Magnet Link…") {
-                torrentStore.openAddSheet(magnetMode: true)
+            Button(.App.menuFileAddLink) {
+                torrentStore.openAddSheet(mode: .link)
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
         }
     }
+}
+
+// MARK: - Edit commands
+
+/// Find focuses the main window's search field through the store's UI state;
+/// Copy Magnet Link is an explicit pasteboard command because ⌘C itself stays
+/// with the focused responder (the table copies names, text fields copy text).
+/// Neither reads a per-poll value, so refreshes do not rebuild the Edit menu.
+private struct EditCommands: Commands {
+    let torrentStore: TorrentStore
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            Button(.App.menuEditFind) {
+                torrentStore.ui.focusSearch()
+            }
+            .keyboardShortcut("f", modifiers: .command)
+
+            Divider()
+
+            Button(.App.menuEditCopyMagnetLink) {
+                torrentStore.copyMagnetLinks()
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(torrentStore.list.selectedTorrentIDs.isEmpty)
+        }
+    }
+}
+
+// MARK: - View commands
+
+private struct ViewCommands: Commands {
+    let torrentStore: TorrentStore
+    @AppStorage(PreferenceKeys.sidebarVisible) private var sidebarVisible = true
+
+    var body: some Commands {
+        CommandGroup(after: .sidebar) {
+            Button(sidebarVisible ? .App.menuViewHideSidebar : .App.menuViewShowSidebar) {
+                sidebarVisible.toggle()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+
+            Button(torrentStore.inspector.isVisible ? .App.menuViewHideInspector : .App.menuViewShowInspector) {
+                torrentStore.inspector.isVisible.toggle()
+            }
+            .keyboardShortcut("i", modifiers: .command)
+        }
+    }
+}
+
+// MARK: - Torrent commands
+
+/// Selection-based torrent actions and their keyboard shortcuts. Everything
+/// reads the store's selection rather than the focused view, matching the
+/// toolbar: a shortcut works wherever focus sits in the window.
+private struct TorrentCommands: Commands {
+    let torrentStore: TorrentStore
+
+    private var ids: [Torrent.ID] { Array(torrentStore.list.selectedTorrentIDs) }
+    private var canAct: Bool { torrentStore.actionsEnabled && !ids.isEmpty }
+    private var canRename: Bool { canAct && ids.count == 1 }
+
+    var body: some Commands {
+        CommandMenu(.App.menuTorrentTitle) {
+            Button(.App.menuTorrentResume) {
+                torrentStore.perform(.resume, ids: ids)
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(!canAct || !torrentStore.list.selectionStartStop.canStart)
+
+            Button(.App.menuTorrentPause) {
+                torrentStore.perform(.pause, ids: ids)
+            }
+            .keyboardShortcut("p", modifiers: .command)
+            .disabled(!canAct || !torrentStore.list.selectionStartStop.canStop)
+
+            // Same submenu the row context menu shows. No checkmarks: reading a
+            // torrent's live priority here would rebuild the menu bar on every
+            // poll. Shortcuts follow the canonical high → normal → low order.
+            Menu(.App.menuTorrentPriority) {
+                Button(.App.menuTorrentPriorityHigh) {
+                    torrentStore.perform(.setPriority(.high), ids: ids)
+                }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+
+                Button(.App.menuTorrentPriorityNormal) {
+                    torrentStore.perform(.setPriority(.normal), ids: ids)
+                }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+
+                Button(.App.menuTorrentPriorityLow) {
+                    torrentStore.perform(.setPriority(.low), ids: ids)
+                }
+                .keyboardShortcut("3", modifiers: [.command, .option])
+            }
+            .disabled(!canAct)
+
+            Button(.App.menuTorrentToggleSelected) {
+                toggle(ids)
+            }
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(!canAct)
+
+            Button(.App.menuTorrentToggleAll) {
+                toggle(torrentStore.list.torrents.map(\.id))
+            }
+            .keyboardShortcut("s", modifiers: [.command, .shift])
+            .disabled(!torrentStore.actionsEnabled)
+
+            Divider()
+
+            Button(.App.menuTorrentVerify) {
+                torrentStore.perform(.verify, ids: ids)
+            }
+            .disabled(!canAct)
+
+            Button(.App.menuTorrentReannounce) {
+                torrentStore.perform(.reannounce, ids: ids)
+            }
+            .disabled(!canAct)
+
+            Divider()
+
+            Button(.App.menuTorrentEditLabels) {
+                torrentStore.perform(.editLabels, ids: ids)
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(!canAct || !torrentStore.session.supportsLabels)
+
+            Button(.App.menuTorrentSetLocation) {
+                torrentStore.perform(.setLocation, ids: ids)
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+            .disabled(!canAct)
+
+            Button(.App.menuTorrentRename) {
+                torrentStore.perform(.rename, ids: ids)
+            }
+            // F2 is the AppKit function-key scalar (NSF2FunctionKey); SwiftUI
+            // has no named constant for function keys.
+            .keyboardShortcut("\u{F705}", modifiers: [])
+            .disabled(!canRename)
+
+            Divider()
+
+            Button(.App.menuTorrentRemove) {
+                torrentStore.perform(.remove, ids: ids)
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+            .disabled(!canAct)
+
+            Button(.App.menuTorrentRemoveAndDeleteData) {
+                torrentStore.perform(.removeAndDeleteData, ids: ids)
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .option])
+            .disabled(!canAct)
+        }
+    }
+
+    private func toggle(_ ids: [Torrent.ID]) {
+        let targets = torrentToggleTargets(ids: ids, torrents: torrentStore.list.torrents)
+        Task {
+            if !targets.stop.isEmpty { await torrentStore.actions.stop(targets.stop) }
+            if !targets.start.isEmpty { await torrentStore.actions.start(targets.start) }
+        }
+    }
+}
+
+/// Per-torrent start/stop split, matching transgui's toggle: a stopped torrent
+/// starts, anything else stops. `torrents` order is kept and unknown ids are
+/// ignored.
+nonisolated func torrentToggleTargets(
+    ids: [Torrent.ID], torrents: [Torrent]
+) -> (start: [Torrent.ID], stop: [Torrent.ID]) {
+    let selected = Set(ids)
+    var start: [Torrent.ID] = []
+    var stop: [Torrent.ID] = []
+    for torrent in torrents where selected.contains(torrent.id) {
+        if torrent.isStopped {
+            start.append(torrent.id)
+        } else {
+            stop.append(torrent.id)
+        }
+    }
+    return (start, stop)
+}
+
+extension TorrentStore {
+    /// Copies the selected torrents' magnet links, one per line, in the same
+    /// filtered and sorted order the table shows.
+    func copyMagnetLinks() {
+        guard
+            let text = selectedMagnetLinksText(
+                from: list.visibleTorrents, ids: list.selectedTorrentIDs)
+        else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+}
+
+/// Clipboard text for ⇧⌘C. Split out so the displayed-row source and ordering
+/// are testable without a window or the pasteboard.
+nonisolated func selectedMagnetLinksText(
+    from torrents: [Torrent], ids: Set<Torrent.ID>
+) -> String? {
+    let links = torrents.filter { ids.contains($0.id) }.map(\.magnetURI)
+    return links.isEmpty ? nil : links.joined(separator: "\n")
 }
 
 // MARK: - About commands
@@ -258,10 +518,10 @@ private struct AboutCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button("About TransmissionSwift") {
+            Button(.App.menuAppAbout) {
                 openWindow(id: "about")
             }
-            Button("Check for Updates…") {
+            Button(.App.menuAppCheckForUpdates) {
                 updateService.checkForUpdates(nil)
             }
         }
@@ -277,7 +537,7 @@ private struct PreferencesCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            Button("Preferences…") {
+            Button(.App.menuAppPreferences) {
                 openWindow(id: "preferences")
             }
             .keyboardShortcut(",", modifiers: .command)
@@ -327,7 +587,7 @@ private struct HelpCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .help) {
-            Button("Report Bug…") {
+            Button(.App.menuHelpReportBug) {
                 if let url = BugReport.url(daemonVersion: torrentStore.session.daemonVersion) {
                     openURL(url)
                 }
@@ -344,9 +604,9 @@ private struct ServerCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        CommandMenu("Server") {
+        CommandMenu(.App.menuServerTitle) {
             if profileStore.profiles.isEmpty {
-                Text("No servers configured")
+                Text(.App.menuServerNoServers)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(Array(profileStore.profiles.enumerated()), id: \.element.id) {
@@ -367,7 +627,7 @@ private struct ServerCommands: Commands {
                 }
             }
             Divider()
-            Button("Server Settings…") {
+            Button(.App.menuServerServerSettings) {
                 UserDefaults.standard.set(PrefsTab.servers.rawValue, forKey: PreferenceKeys.prefsPendingNavTab)
                 openWindow(id: "preferences")
             }

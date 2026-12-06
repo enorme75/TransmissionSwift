@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// Tripwire that refuses to ship a snapshot if anything identifying survived
@@ -7,9 +11,12 @@ import Foundation
 /// the relevant opt-in is off — names and tracker hosts) are skipped, since
 /// fuzzed contents can legitimately look like arbitrary text (e.g. a fuzzed
 /// file name "qwer.ty"). Kept names get an IP check only (no FQDN check —
-/// real names contain dots). Kept tracker hosts are intentional, so only the
-/// passkey query tripwire applies to them. Everything else is scanned for
-/// IPs / hostnames / unscrubbed URLs.
+/// real names contain dots). Free text (`comment` / `creator` /
+/// `errorString` / `lastAnnounceResult`) is rewritten by the scrubber, which
+/// fakes every nested hostname and fuzzes paths; its output can also look like
+/// a hostname ("foo.tracker-1.invalid", "f.LB"), so only structural tripwires
+/// (URL scheme, `.onion`, passkey query) and IPs apply there. Kept tracker
+/// hosts are intentional, so only the passkey query tripwire applies.
 public enum SnapshotLeakChecker {
     /// Throws `SnapshotError.leakDetected` listing every offending value.
     ///
@@ -38,7 +45,7 @@ public enum SnapshotLeakChecker {
     ) {
         if let dict = value as? [String: Any] {
             // Sorted for deterministic traversal (NSDictionary order is not
-            // stable across runs) — keeps leak reports and behavior stable.
+            // stable across runs) — keeps leak reports and behaviour stable.
             for childKey in dict.keys.sorted() {
                 walk(
                     dict[childKey]!, key: childKey, path: "\(path).\(childKey)",
@@ -67,7 +74,8 @@ public enum SnapshotLeakChecker {
         case nameKept  // kept real (includeNames) — checked for IPs only
         case hostLike  // tracker URLs / hosts
         case peerAddress
-        case freeText  // errorString / lastAnnounceResult
+        case freeText  // errorString / lastAnnounceResult / comment / creator
+        case magnet
         case generic
     }
 
@@ -88,7 +96,12 @@ public enum SnapshotLeakChecker {
             return .hostLike
         }
         if lower.hasSuffix("address") { return .peerAddress }
-        if lower == "errorstring" || lower == "lastannounceresult" { return .freeText }
+        if lower == "magnetlink" { return .magnet }
+        if lower == "errorstring" || lower == "lastannounceresult" || lower == "comment"
+            || lower == "creator"
+        {
+            return .freeText
+        }
         return .generic
     }
 
@@ -128,6 +141,28 @@ public enum SnapshotLeakChecker {
                 leaks.append("\(path): passkey query remnant")
             }
             checkIPs(string, path: path, leaks: &leaks)
+        case .magnet:
+            checkMagnet(
+                string, path: path, anonymizeTrackers: anonymizeTrackers, leaks: &leaks)
+        }
+    }
+
+    /// A magnet link is allowed to contain `?` and `://`; its trackers are
+    /// checked individually, and the redactor is responsible for replacing the
+    /// infohash and display name.
+    private static func checkMagnet(
+        _ string: String, path: String, anonymizeTrackers: Bool, leaks: inout [String]
+    ) {
+        checkIPs(string, path: path, leaks: &leaks)
+        guard let components = URLComponents(string: string) else { return }
+        for item in components.queryItems ?? [] where item.name.lowercased() == "tr" {
+            let tracker = item.value ?? ""
+            if tracker.contains("?") {
+                leaks.append("\(path): query string on tracker URL (possible passkey)")
+            }
+            guard anonymizeTrackers else { continue }
+            checkIPs(tracker, path: path, leaks: &leaks)
+            checkFQDNs(tracker, path: path, leaks: &leaks)
         }
     }
 

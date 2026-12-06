@@ -1,11 +1,15 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 
 /// Resolve a torrent location path as the daemon would:
 /// - leading `/`  -> absolute from the daemon's root;
 /// - otherwise    -> joined onto `base` (the daemon's default download dir);
-/// `.` and `..` are resolved lexically without touching the filesystem. `/`
-/// paths can't climb above root; relative paths can't climb above `base`.
+/// `.` and `..` are resolved lexically without touching the filesystem, and
+/// stop at root as they would in a shell.
 ///
 /// The result keeps a leading `/` whenever either the input or `base` is rooted,
 /// so a relative entry like `Movies` still yields a real full path
@@ -56,7 +60,7 @@ nonisolated func resolveServerPath(_ input: String, relativeTo base: String?) ->
 /// Display string for a destination field: `existing` made relative to `base`
 /// when nested inside it, `""` when it *is* the base (empty resolves back to
 /// the base on submit) or when there is no existing path (new torrent).
-/// Anything outside the base stays absolute. Trailing slashes are normalized
+/// Anything outside the base stays absolute. Trailing slashes are normalised
 /// by `relativeDownloadFolder`.
 nonisolated func initialServerPath(existing: String?, relativeTo base: String?) -> String {
     guard let existing else { return "" }
@@ -78,36 +82,6 @@ nonisolated func isSubmittableServerPath(_ input: String, relativeTo base: Strin
 /// mapping instead of each repeating it.
 nonisolated func serverPathSuggestions(from facets: FilterFacets) -> [String] {
     knownFolderSuggestions(facets.folders.map(\.name))
-}
-
-/// Whether a relative input escapes the default download directory (via `..`)
-/// or an absolute input tries to climb above the daemon's root (clamped to
-/// `/`). Absolute paths outside the base chosen explicitly (e.g.
-/// `/media/torrents`) are intentional, not climbs, so only excess `..` counts
-/// for them.
-nonisolated func serverPathClimbsAboveBase(_ input: String, relativeTo base: String?) -> Bool {
-    let trimmed = input.trimmingCharacters(in: .whitespaces)
-    if trimmed.isEmpty { return false }
-    if trimmed.hasPrefix("/") {
-        var depth = 0
-        for component in trimmed.split(separator: "/", omittingEmptySubsequences: false) {
-            let part = String(component)
-            if part.isEmpty || part == "." { continue }
-            if part == ".." {
-                if depth == 0 { return true }
-                depth -= 1
-            } else {
-                depth += 1
-            }
-        }
-        return false
-    }
-    guard let baseTrimmed = base?.trimmingCharacters(in: .whitespaces), !baseTrimmed.isEmpty
-    else { return false }
-    let baseNorm = baseTrimmed.normalizedDownloadPath
-    let resolved = resolveServerPath(trimmed, relativeTo: base)
-    if resolved.normalizedDownloadPath == baseNorm { return false }
-    return !resolved.hasPrefix(baseNorm + "/")
 }
 
 /// Whether a resolved target looks like a folder the daemon hasn't used yet:
@@ -149,14 +123,12 @@ struct ServerPathField: View {
     @Binding var path: String
     let defaultDirectory: String?
     let folders: [String]
-    var serverName: String? = nil
-    var placeholder: String = "ISOs or /media/torrents"
+    var placeholder: String = String(localized: .Components.serverPathFieldPlaceholder)
+    /// Torrent name appended to the "Full path" line so it reads as the complete
+    /// path the torrent will be created at. Nil omits it (e.g. bulk Set
+    /// Location).
+    var torrentName: String? = nil
     var isDisabled: Bool = false
-
-    /// Whether the static path explainer is expanded. Persisted so experienced
-    /// users can collapse it once and stop seeing it; the resolved preview and
-    /// all warnings stay visible regardless.
-    @AppStorage(PreferenceKeys.serverPathHelpExpanded) private var helpExpanded = true
 
     private var trimmedInput: String {
         path.trimmingCharacters(in: .whitespaces)
@@ -164,22 +136,25 @@ struct ServerPathField: View {
 
     private var isEmptyInput: Bool { trimmedInput.isEmpty }
 
-    private var baseKnown: Bool {
-        guard let base = defaultDirectory?.trimmingCharacters(in: .whitespaces) else {
-            return false
+    /// The default download folder, nil when the daemon hasn't reported one.
+    private var base: String? {
+        guard let base = defaultDirectory?.trimmingCharacters(in: .whitespaces), !base.isEmpty else {
+            return nil
         }
-        return !base.isEmpty
+        return base
     }
 
     private var resolvedPath: String {
         resolveServerPath(path, relativeTo: defaultDirectory)
     }
 
-    /// The resolved path as a directory (always a trailing slash), so it's clear
-    /// the location is the folder the torrent's files land in.
+    /// The resolved path as a directory (always a trailing slash), with the
+    /// torrent name appended when known, so it reads as the complete path the
+    /// torrent lands at.
     private var resolvedPathDisplay: String {
         var display = resolvedPath
         if !display.hasSuffix("/") { display += "/" }
+        if let torrentName, !torrentName.isEmpty { display += torrentName }
         return display
     }
 
@@ -189,103 +164,90 @@ struct ServerPathField: View {
         resolvedPathDisplay.replacingOccurrences(of: "/", with: "/\u{200B}")
     }
 
-    private var contractLines: [String] {
-        let base = defaultDirectory?.trimmingCharacters(in: .whitespaces)
-        if baseKnown, let base, !base.isEmpty {
-            return [
-                "Paths are on \(serverScope)'s disk, not on this Mac.",
-                "Names without a leading / go under \(base).",
-                "A leading / starts from the server's root.",
-            ]
-        }
-        return [
-            "Paths are on \(serverScope)'s disk, not on this Mac.",
-            "The default folder is unknown — use an absolute path.",
-        ]
-    }
-
-    private var serverScope: String {
-        if let serverName, !serverName.isEmpty { return serverName }
-        return "the server"
-    }
-
-    private var climbsAboveBase: Bool {
-        serverPathClimbsAboveBase(path, relativeTo: defaultDirectory)
-    }
-
     private var isRootTarget: Bool { resolvedPath == "/" }
 
+    /// `~` is a shell feature; the daemon takes the path as given, and this app
+    /// can't know the home folder of the user the daemon runs as.
+    private var startsWithTilde: Bool { trimmedInput.hasPrefix("~") }
+
     private var isNewFolder: Bool {
-        !isEmptyInput && !climbsAboveBase && !isRootTarget
+        !isEmptyInput && !isRootTarget
             && serverPathIsNewFolder(
                 resolved: resolvedPath, relativeTo: defaultDirectory, folders: folders)
     }
 
+    /// Persisted so experienced users can collapse it once.
+    @AppStorage(PreferenceKeys.serverPathHelpExpanded) private var helpExpanded = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             field
-            DisclosureGroup(isExpanded: $helpExpanded) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(contractLines, id: \.self) { line in
-                        Text(line)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(nil)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if baseKnown {
-                        Text("Leave it empty to use the default folder itself.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Text("The folder must already exist and be writable by the daemon.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Preview: \(wrappedPathDisplay)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } label: {
-                Button {
-                    withAnimation { helpExpanded.toggle() }
-                } label: {
-                    Text("Learn more")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(helpExpanded ? "Hide path help" : "Learn more about paths")
-            }
-            if climbsAboveBase {
-                Text("⚠ “..” climbs above the default folder — clamped to \(wrappedPathDisplay)")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if isRootTarget {
-                Text("⚠ The filesystem root is an unusual location.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if startsWithTilde {
+                // Escaped: an unescaped "~" pair parses as Markdown strikethrough.
+                warning(
+                    .Components.serverPathFieldTildeWarning
+                )
+            } else if isRootTarget {
+                warning(.Components.serverPathFieldRootWarning)
             } else if isNewFolder {
-                Text("New folder — it must exist and be writable by the daemon.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                caption(.Components.serverPathFieldNewFolderCaption)
+            }
+            disclosureToggle
+            if helpExpanded {
+                if base != nil {
+                    caption(.Components.serverPathFieldRelativeCaption)
+                } else {
+                    caption(.Components.serverPathFieldUnknownBaseCaption)
+                }
+                // Without a known default folder a relative entry has nothing to
+                // resolve against, so only a rooted path is a real full path.
+                if base != nil || trimmedInput.hasPrefix("/") {
+                    Text(wrappedPathDisplay)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
+    }
+
+    /// A plain button rather than `DisclosureGroup`, whose macOS label only
+    /// responds on the chevron; here the whole row toggles.
+    private var disclosureToggle: some View {
+        Button {
+            withAnimation(.snappy) { helpExpanded.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.right")
+                    .imageScale(.small)
+                    .rotationEffect(.degrees(helpExpanded ? 90 : 0))
+                Text(.Components.serverPathFieldMoreHelpButton)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(
+            helpExpanded ? .Components.serverPathFieldExpandedValue : .Components.serverPathFieldCollapsedValue)
+    }
+
+    private func caption(_ text: LocalizedStringResource) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func warning(_ text: LocalizedStringResource) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The input box, with the known-folders menu docked inside its trailing edge
@@ -300,7 +262,7 @@ struct ServerPathField: View {
                 knownFoldersMenu
             }
         }
-        .help("Paths are relative to the default download dir. Start with “/” for an absolute path.")
+        .help(.Components.serverPathFieldFieldHelp)
         .padding(.leading, 8)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
@@ -326,7 +288,7 @@ struct ServerPathField: View {
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "folder")
-                Text("Known folders")
+                Text(.Components.serverPathFieldKnownFoldersMenu)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -334,19 +296,20 @@ struct ServerPathField: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .disabled(isDisabled)
-        .help("Jump to a folder the daemon already uses")
-        .accessibilityLabel("Known folders")
+        .help(.Components.serverPathFieldKnownFoldersHelp)
+        .accessibilityLabel(.Components.serverPathFieldKnownFoldersMenu)
     }
 }
 
+#if DEBUG
 #Preview("Server Path Field") {
     @Previewable @State var path = "Movies"
     return ServerPathField(
         path: $path,
         defaultDirectory: "/downloads",
-        folders: ["Linux ISOs", "Creative", "Movies/Marvel"],
-        serverName: "Home NAS"
+        folders: ["Linux ISOs", "Creative", "Movies/Marvel"]
     )
     .padding(20)
     .frame(width: 460)
 }
+#endif

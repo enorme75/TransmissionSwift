@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Observation
 
@@ -60,6 +64,17 @@ public final class OpenMappingStore {
     public func remove(id: UUID) throws {
         mappings.removeAll { $0.id == id }
         try persist()
+    }
+
+    /// Saves a copy of a mapping under a new id, named "<name> (Copy)".
+    /// Returns nil when no mapping has `id`.
+    @discardableResult
+    public func duplicate(id: UUID) throws -> OpenMapping? {
+        guard var copy = mappings.first(where: { $0.id == id }) else { return nil }
+        copy.id = UUID()
+        copy.name = "\(copy.name) (Copy)"
+        try add(copy)
+        return copy
     }
 
     /// Replaces a single mapping (used when a mapping gains a file-access

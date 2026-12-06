@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import TransmissionRPC
 
@@ -43,10 +47,8 @@ extension Torrent {
 
         let queuePosition: Int? = wire.queuePosition >= 0 ? wire.queuePosition : nil
 
-        var errorMessage: String? =
-            wire.error >= 2
-            ? (wire.errorString.isEmpty ? "Error \(wire.error)" : wire.errorString)
-            : nil
+        var error: TorrentError? =
+            wire.error >= 2 ? .daemon(code: wire.error, message: wire.errorString) : nil
 
         let primaryTracker: String
         if let stub = wire.trackers?.first {
@@ -77,66 +79,11 @@ extension Torrent {
                 // to the tracker's announce port.
                 let normalized = trackerHostname(stat.host)
                 let host = normalized.isEmpty ? (tierToHost[stat.tier] ?? stat.host) : normalized
-                return Tracker(
-                    tier: stat.tier,
-                    host: host,
-                    announce: stat.announce,
-                    state: {
-                        if stat.hasAnnounced && !stat.lastAnnounceSucceeded { return TrackerState.error }
-                        if stat.lastAnnounceSucceeded || stat.announceState == 3 { return TrackerState.working }
-                        return TrackerState.idle
-                    }(),
-                    statusMessage: {
-                        if stat.hasAnnounced && !stat.lastAnnounceSucceeded {
-                            return stat.lastAnnounceResult.isEmpty ? "Announce failed" : stat.lastAnnounceResult
-                        } else if stat.lastAnnounceSucceeded || stat.announceState == 3 {
-                            if stat.lastAnnounceTime > 0 {
-                                let when = Date(timeIntervalSince1970: TimeInterval(stat.lastAnnounceTime))
-                                    .formatted(.relative(presentation: .named))
-                                return "Announced \(when)"
-                            }
-                            return "Working"
-                        } else {
-                            return stat.hasAnnounced ? "Waiting to announce" : "Not yet announced"
-                        }
-                    }(),
-                    seedCount: stat.seederCount,
-                    leechCount: stat.leecherCount,
-                    downloadCount: stat.downloadCount
-                )
+                return Tracker(stat: stat, host: host)
             }
         } else if let stats = wire.trackerStats {
             // Stats present but no stubs - try to extract host from stat.host
-            resolvedTrackers = stats.map { stat in
-                let host = trackerHostname(stat.host)
-                return Tracker(
-                    tier: stat.tier,
-                    host: host,
-                    announce: stat.announce,
-                    state: {
-                        if stat.hasAnnounced && !stat.lastAnnounceSucceeded { return TrackerState.error }
-                        if stat.lastAnnounceSucceeded || stat.announceState == 3 { return TrackerState.working }
-                        return TrackerState.idle
-                    }(),
-                    statusMessage: {
-                        if stat.hasAnnounced && !stat.lastAnnounceSucceeded {
-                            return stat.lastAnnounceResult.isEmpty ? "Announce failed" : stat.lastAnnounceResult
-                        } else if stat.lastAnnounceSucceeded || stat.announceState == 3 {
-                            if stat.lastAnnounceTime > 0 {
-                                let when = Date(timeIntervalSince1970: TimeInterval(stat.lastAnnounceTime))
-                                    .formatted(.relative(presentation: .named))
-                                return "Announced \(when)"
-                            }
-                            return "Working"
-                        } else {
-                            return stat.hasAnnounced ? "Waiting to announce" : "Not yet announced"
-                        }
-                    }(),
-                    seedCount: stat.seederCount,
-                    leechCount: stat.leecherCount,
-                    downloadCount: stat.downloadCount
-                )
-            }
+            resolvedTrackers = stats.map { Tracker(stat: $0) }
         } else {
             resolvedTrackers = (wire.trackers ?? []).map { stub in
                 // Prefer FQDN from announce URL over sitename (which may be a short name like "flacsfor")
@@ -145,8 +92,7 @@ extension Torrent {
                     tier: stub.tier,
                     host: host,
                     announce: stub.announce,
-                    state: .idle,
-                    statusMessage: "",
+                    announceStatus: .unknown,
                     seedCount: 0,
                     leechCount: 0,
                     downloadCount: 0
@@ -164,13 +110,13 @@ extension Torrent {
 
         if status == .downloading || status == .seeding, allTrackersFailed {
             status = .error
-            if errorMessage == nil {
-                let reasons = Set(resolvedTrackers.compactMap(\.statusMessage).filter { !$0.isEmpty })
-                    .sorted()
-                errorMessage =
-                    reasons.isEmpty
-                    ? "All trackers failed"
-                    : "All trackers failed — \(reasons.joined(separator: " · "))"
+            if error == nil {
+                let reasons = Set(
+                    resolvedTrackers.compactMap { tracker -> String? in
+                        guard case .failed(let reason) = tracker.announceStatus, !reason.isEmpty else { return nil }
+                        return reason
+                    })
+                error = .allTrackersFailed(reasons: reasons.sorted())
             }
         }
 
@@ -220,7 +166,9 @@ extension Torrent {
             hash: wire.hashString,
             size: wire.totalSize,
             status: status,
+            activity: TorrentActivity(wireStatus: wire.status),
             progress: wire.percentDone,
+            verifyProgress: wire.recheckProgress ?? 0,
             downloadSpeed: wire.rateDownload,
             uploadSpeed: wire.rateUpload,
             connectedPeerCount: wire.peersConnected,
@@ -240,7 +188,7 @@ extension Torrent {
             pieceSize: wire.pieceSize,
             havePieces: havePieces,
             queuePosition: queuePosition,
-            errorMessage: errorMessage,
+            error: error,
             options: options,
             completedAt: wire.doneDate.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil },
             startedAt: wire.startDate.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil },
@@ -266,16 +214,17 @@ extension Torrent {
     }
 
     // Internal so TorrentMappingTests can verify the logic table directly.
+    /// The display label. An error wins: the filters read `activity`, so a
+    /// torrent with an error still shows under Checking, Downloading etc.
     static func mapStatus(wireStatus: Int, error: Int, isFinished: Bool) -> TorrentStatus {
         if error >= 2 { return .error }
         if isFinished { return .completed }
-        switch wireStatus {
-        case 0: return .paused
-        case 1, 3, 5: return .queued
-        case 2: return .checking
-        case 4: return .downloading
-        case 6: return .seeding
-        default: return .paused
+        switch TorrentActivity(wireStatus: wireStatus) {
+        case .stopped: return .paused
+        case .verifyQueued, .verifying: return .checking
+        case .downloadQueued, .seedQueued: return .queued
+        case .downloading: return .downloading
+        case .seeding: return .seeding
         }
     }
 }
@@ -315,41 +264,33 @@ extension Peer {
 }
 
 extension Tracker {
-    init(stat: WireTrackerStat) {
-        let state: TrackerState
-        let statusMessage: String
-
-        if stat.hasAnnounced && !stat.lastAnnounceSucceeded {
-            state = .error
-            statusMessage = stat.lastAnnounceResult.isEmpty ? "Announce failed" : stat.lastAnnounceResult
-        } else if stat.lastAnnounceSucceeded || stat.announceState == 3 {
-            state = .working
-            if stat.lastAnnounceTime > 0 {
-                let when = Date(timeIntervalSince1970: TimeInterval(stat.lastAnnounceTime))
-                    .formatted(.relative(presentation: .named))
-                statusMessage = "Announced \(when)"
-            } else {
-                statusMessage = "Working"
-            }
-        } else {
-            state = .idle
-            statusMessage = stat.hasAnnounced ? "Waiting to announce" : "Not yet announced"
-        }
-
-        // stat.host from Transmission RPC is `host:port` (e.g.,
-        // "tracker.example.org:1337"), not a full URL. Normalize it to a bare
+    /// `host` overrides the hostname derived from `stat.host`.
+    init(stat: WireTrackerStat, host: String? = nil) {
+        // stat.host from Transmission RPC is `host:port` (e.g.
+        // "tracker.example.org:1337"), not a full URL. Normalise it to a bare
         // hostname for favicon fetching and display.
-        let hostname = trackerHostname(stat.host)
-
         self.init(
             tier: stat.tier,
-            host: hostname,
+            host: host ?? trackerHostname(stat.host),
             announce: stat.announce,
-            state: state,
-            statusMessage: statusMessage,
+            announceStatus: TrackerAnnounceStatus(stat: stat),
             seedCount: stat.seederCount,
             leechCount: stat.leecherCount,
             downloadCount: stat.downloadCount
         )
+    }
+}
+
+extension TrackerAnnounceStatus {
+    init(stat: WireTrackerStat) {
+        if stat.hasAnnounced && !stat.lastAnnounceSucceeded {
+            self = .failed(reason: stat.lastAnnounceResult)
+        } else if stat.lastAnnounceSucceeded || stat.announceState == 3 {
+            self = .working(
+                lastAnnounce: stat.lastAnnounceTime > 0
+                    ? Date(timeIntervalSince1970: TimeInterval(stat.lastAnnounceTime)) : nil)
+        } else {
+            self = stat.hasAnnounced ? .waiting : .notYetAnnounced
+        }
     }
 }

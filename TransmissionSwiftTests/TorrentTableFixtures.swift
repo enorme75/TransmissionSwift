@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import TransmissionCore
 
@@ -8,13 +12,15 @@ func makeTableTorrent(
     name: String = "Torrent A",
     size: Int64 = 1_000_000,
     progress: Double = 0.5,
+    status: TorrentStatus = .downloading,
+    activity: TorrentActivity? = nil,
     downloadSpeed: Int64 = 0,
     pieceSize: Int64 = 1,
     options: TorrentOptions = TorrentOptions(),
     labels: [String] = [],
     priority: TorrentPriority = .normal,
     queuePosition: Int? = nil,
-    errorMessage: String? = nil,
+    error: TorrentError? = nil,
     files: [TorrentFile] = []
 ) -> Torrent {
     Torrent(
@@ -22,7 +28,8 @@ func makeTableTorrent(
         name: name,
         hash: "hash-\(id)",
         size: size,
-        status: .downloading,
+        status: status,
+        activity: activity,
         progress: progress,
         downloadSpeed: downloadSpeed,
         primaryTracker: "tracker",
@@ -34,7 +41,7 @@ func makeTableTorrent(
         pieceSize: pieceSize,
         havePieces: 5,
         queuePosition: queuePosition,
-        errorMessage: errorMessage,
+        error: error,
         options: options,
         files: files)
 }

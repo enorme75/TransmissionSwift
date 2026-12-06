@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 import TransmissionRPC
@@ -12,14 +16,19 @@ struct ContentView: View {
     /// profiles) where the first-run splash must not appear.
     let disableOnboarding: Bool
 
-    @State private var connection: ConnectionCoordinator
     @State private var hasAppeared = false
     @State private var showsCrashReportingConsent = false
 
-    init(store: TorrentStore, snapshotMode: Bool, disableOnboarding: Bool) {
+    /// Owned by `TransmissionSwiftApp`, not this view: closing and reopening the
+    /// main window must not rebuild the connection flow or re-read the Keychain.
+    let connection: ConnectionCoordinator
+
+    init(
+        connection: ConnectionCoordinator, snapshotMode: Bool, disableOnboarding: Bool
+    ) {
         self.snapshotMode = snapshotMode
         self.disableOnboarding = disableOnboarding
-        _connection = State(initialValue: ConnectionCoordinator(store: store))
+        self.connection = connection
     }
 
     var body: some View {
@@ -31,11 +40,14 @@ struct ContentView: View {
             } else {
                 // Always render the main window — when no profile exists it shows
                 // a "No Servers" empty state pointing at Settings, so onboarding
-                // lives in one window instead of a separate page. The connect task
-                // no-ops until a profile is added (id flips from nil to a UUID).
+                // lives in one window instead of a separate page. Removing the
+                // last profile flips the id to nil, which drops the connection.
                 MainWindow()
                     .task(id: profileStore.activeProfile?.id) {
-                        guard let profile = profileStore.activeProfile else { return }
+                        guard let profile = profileStore.activeProfile else {
+                            connection.disconnect()
+                            return
+                        }
                         await connection.connect(to: profile)
                     }
             }
@@ -68,9 +80,15 @@ struct ContentView: View {
             hasAppeared = true
             showsCrashReportingConsent = shouldOfferCrashReportingConsent
         }
-        // Donate the server list to Spotlight once at launch. (Torrents are
-        // donated by Get Torrents to avoid indexing on every poll.)
-        .task { await SpotlightIndexer.indexServers(profileStore.profiles) }
+        // Load counters for crash reports. The closure is called from the
+        // sampler, not from `body`, so it adds no observation of the list.
+        .task {
+            CrashReporting.trackRuntimeLoad { torrentStore.list.torrents.count }
+        }
+        // Donate the server list to Spotlight at launch and on every add,
+        // rename, duplicate or removal. (Torrents are donated by Get Torrents
+        // to avoid indexing on every poll.)
+        .task(id: profileStore.profiles) { await SpotlightIndexer.indexServers(profileStore.profiles) }
         .environment(connection)
     }
 
@@ -95,20 +113,20 @@ private struct CrashReportingConsentView: View {
             Image(systemName: "ladybug.fill")
                 .font(.system(size: 40))
                 .foregroundStyle(.secondary)
-            Text("Help improve TransmissionSwift")
+            Text(.App.crashConsentTitle)
                 .font(.title2.weight(.semibold))
-            Text("Send anonymous crash reports? \(CrashReporting.privacySummary)")
+            Text(.App.crashConsentMessage(privacySummary: CrashReporting.privacySummary))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
-            Text("You can change this later in Settings.")
+            Text(.App.crashConsentSettingsCaption)
                 .font(.footnote)
                 .foregroundStyle(.tertiary)
             HStack(spacing: 12) {
-                Button("Not Now") { onDecision(false) }
+                Button(.App.crashConsentDeclineButton) { onDecision(false) }
                     .accessibilityIdentifier("crashConsent.decline")
-                Button("Enable Crash Reports") { onDecision(true) }
+                Button(.App.crashConsentEnableButton) { onDecision(true) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("crashConsent.accept")

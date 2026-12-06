@@ -1,11 +1,12 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
-import os
-
-private let logger = Logger(subsystem: "net.jvacek.TransmissionSwift", category: "SidebarView")
 
 /// Source-list sidebar — status filters, then dynamic tracker / folder / label
-/// rollups derived from the torrent set. The store normalizes selection to one
+/// rollups derived from the torrent set. The store normalises selection to one
 /// active row per section while allowing sections to combine.
 struct SidebarView: View {
     @Environment(TorrentStore.self) private var store
@@ -39,9 +40,7 @@ struct SidebarView: View {
             let isEmpty = host.isEmpty
             return !isIP && !isLocalhost && !isEmpty
         }
-        let unique = Array(Set(filtered)).sorted()
-        logger.info("Favicon hosts: \(unique.count, privacy: .public) unique hosts (from \(allHosts.count) trackers)")
-        return unique
+        return Array(Set(filtered)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     var body: some View {
@@ -59,7 +58,7 @@ struct SidebarView: View {
                     .accessibilityIdentifier("sidebar.status.\(filter.rawValue)")
                 }
             } header: {
-                Text("Status")
+                Text(.App.sidebarStatusSection)
                     .padding(.trailing, 16)
             }
 
@@ -76,7 +75,7 @@ struct SidebarView: View {
                         }
                     }
                 } header: {
-                    Text("Trackers")
+                    Text(.App.sidebarTrackersSection)
                         .padding(.trailing, 16)
                 }
             }
@@ -86,7 +85,7 @@ struct SidebarView: View {
                     ForEach(store.list.facets.folders) { entry in
                         let isDefaultFolder = entry.name == FolderFilter.defaultFolderName
                         SidebarFilterRow(
-                            label: isDefaultFolder ? "Default Folder" : entry.name,
+                            label: isDefaultFolder ? String(localized: .App.sidebarDefaultFolder) : entry.name,
                             leading: {
                                 Image(systemName: isDefaultFolder ? "folder.fill" : "folder")
                             },
@@ -97,7 +96,7 @@ struct SidebarView: View {
                         }
                     }
                 } header: {
-                    Text("Folders")
+                    Text(.App.sidebarFoldersSection)
                         .padding(.trailing, 16)
                 }
             }
@@ -105,7 +104,7 @@ struct SidebarView: View {
             if !store.list.facets.labels.isEmpty {
                 Section(isExpanded: $isLabelsExpanded) {
                     SidebarFilterRow(
-                        label: "No label",
+                        label: String(localized: .App.sidebarNoLabel),
                         leading: { Image(systemName: "tag.slash") },
                         count: store.list.facets.noLabelCount,
                         isSelected: store.list.selectedSidebarFilters.contains(.label(name: LabelFilter.noLabelName))
@@ -136,7 +135,7 @@ struct SidebarView: View {
                         }
                     }
                 } header: {
-                    Text("Labels")
+                    Text(.App.sidebarLabelsSection)
                         .padding(.trailing, 16)
                 }
             }

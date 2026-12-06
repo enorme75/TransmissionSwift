@@ -1,0 +1,2310 @@
+{
+  "sourceLanguage": "en-GB",
+  "strings": {
+    "about.tagline": {
+      "comment": "One-line description of the app under the app name in the About window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A native macOS remote control for the Transmission BitTorrent daemon."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transmission BitTorrent 守护进程的原生 macOS 远程控制。"
+          }
+        }
+      }
+    },
+    "about.unknownValue": {
+      "comment": "Shown in the About window in place of the version or build number when the app bundle does not report it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
+          }
+        }
+      }
+    },
+    "about.version": {
+      "comment": "Version line in the About window. The first placeholder is the app version (for example 1.2), the second is the build number.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %1$(version)@ (%2$(build)@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本 %1$(version)@（%2$(build)@）"
+          }
+        }
+      }
+    },
+    "aboutWindow.title": {
+      "comment": "Title of the About window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About TransmissionSwift"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于 TransmissionSwift"
+          }
+        }
+      }
+    },
+    "actionError.okButton": {
+      "comment": "Button that dismisses the alert shown when a torrent action fails.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
+          }
+        }
+      }
+    },
+    "actionError.title": {
+      "comment": "Fallback title of the alert shown when a torrent action fails and the error has no title of its own.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作失败"
+          }
+        }
+      }
+    },
+    "connection.invalidServerURL": {
+      "comment": "Reason shown in the main window when the saved server address cannot be turned into a URL.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid server URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器 URL 无效"
+          }
+        }
+      }
+    },
+    "connection.keychainReadFailed": {
+      "comment": "Reason shown in the main window when the saved server password cannot be read from the Keychain, for example because it is locked.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read the saved password from the Keychain."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从钥匙串读取已保存的密码。"
+          }
+        }
+      }
+    },
+    "connection.noServerConfigured": {
+      "comment": "Reason shown in the main window when no server is set up.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No server configured"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配置服务器"
+          }
+        }
+      }
+    },
+    "crashConsent.declineButton": {
+      "comment": "Button in the crash report prompt that turns crash reports down for now.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不"
+          }
+        }
+      }
+    },
+    "crashConsent.enableButton": {
+      "comment": "Default button in the crash report prompt that turns crash reports on.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Crash Reports"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用崩溃报告"
+          }
+        }
+      }
+    },
+    "crashConsent.message": {
+      "comment": "Text of the crash report prompt in the main window. The placeholder is a separate paragraph explaining what reports contain.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send anonymous crash reports? %1$(privacySummary)@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送匿名崩溃报告吗？%1$(privacySummary)@"
+          }
+        }
+      }
+    },
+    "crashConsent.settingsCaption": {
+      "comment": "Small caption under the crash report prompt, saying the choice can be changed in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can change this later in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后可在设置中更改。"
+          }
+        }
+      }
+    },
+    "crashConsent.title": {
+      "comment": "Heading of the prompt in the main window that asks whether to send crash reports.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help improve TransmissionSwift"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助改进 TransmissionSwift"
+          }
+        }
+      }
+    },
+    "crashReporting.privacySummary": {
+      "comment": "Explains what anonymous crash reports contain and leave out. Shown in the crash report prompt and in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports include a backtrace, the app version, and load counters such as torrent count, CPU and memory use, and poll intervals. They never include torrent names, tracker hosts, or server addresses."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告包含回溯、应用版本和负载计数（如种子数量、CPU 与内存使用、轮询间隔），绝不包含种子名称、Tracker 主机或服务器地址。"
+          }
+        }
+      }
+    },
+    "mainWindow.awaitingKeychain": {
+      "comment": "Placeholder in the main window while waiting for macOS to allow access to the saved server password.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for keychain access…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待钥匙串访问…"
+          }
+        }
+      }
+    },
+    "mainWindow.connecting": {
+      "comment": "Placeholder in the main window while connecting, when the server has no name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接…"
+          }
+        }
+      }
+    },
+    "mainWindow.connecting.cancelButton": {
+      "comment": "Button in the main window that cancels the connection attempt in progress.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "mainWindow.connecting.cancelledReason": {
+      "comment": "Reason shown in the Connection Lost view after the user cancelled the connection attempt.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled by user"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已被用户取消"
+          }
+        }
+      }
+    },
+    "mainWindow.connectingToServer": {
+      "comment": "Placeholder in the main window while connecting to a server. The placeholder is the server's name as set in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to %1$(name)@…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接到 %1$(name)@…"
+          }
+        }
+      }
+    },
+    "mainWindow.disconnected.message": {
+      "comment": "Description in the Connection Lost view. The placeholders are the server host name, its port number, and the error reason on a new line.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect to %1$(host)@:%2$(port)@.\n%3$(reason)@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接到 %1$(host)@:%2$(port)@。\n%3$(reason)@"
+          }
+        }
+      }
+    },
+    "mainWindow.disconnected.messageNoServer": {
+      "comment": "Description in the Connection Lost view when no server is selected. The placeholder is the error reason, on a new line.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not connect.\n%1$(reason)@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接。\n%1$(reason)@"
+          }
+        }
+      }
+    },
+    "mainWindow.disconnected.reconnectButton": {
+      "comment": "Button in the Connection Lost view that tries to connect to the server again.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接"
+          }
+        }
+      }
+    },
+    "mainWindow.disconnected.serverSettingsButton": {
+      "comment": "Button in the Connection Lost view that opens the Servers pane in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server Settings…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器设置…"
+          }
+        }
+      }
+    },
+    "mainWindow.disconnected.title": {
+      "comment": "Title of the main window view shown when the app cannot reach the server.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection Lost"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已断开"
+          }
+        }
+      }
+    },
+    "mainWindow.noResults.clearSearchButton": {
+      "comment": "Button in the empty search results view that clears the search field.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除搜索"
+          }
+        }
+      }
+    },
+    "mainWindow.noResults.message": {
+      "comment": "Description under the empty search results title in the main window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the spelling or search for something else."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查拼写，或换个关键词搜索。"
+          }
+        }
+      }
+    },
+    "mainWindow.noResults.resetFiltersButton": {
+      "comment": "Button in the empty search results view that clears the search and every sidebar filter.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Filters"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置筛选"
+          }
+        }
+      }
+    },
+    "mainWindow.noResults.title": {
+      "comment": "Title shown in the main window when a search finds no torrents. The placeholder is the text the user searched for.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Results for “%1$(query)@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有“%1$(query)@”的结果"
+          }
+        }
+      }
+    },
+    "mainWindow.noServers.addServerButton": {
+      "comment": "Button in the No Servers view that opens the Servers pane in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Server…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加服务器…"
+          }
+        }
+      }
+    },
+    "mainWindow.noServers.message": {
+      "comment": "Description under the No Servers title in the main window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a Transmission server in Settings to connect and start managing torrents."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在设置中添加 Transmission 服务器即可连接并开始管理种子。"
+          }
+        }
+      }
+    },
+    "mainWindow.noServers.title": {
+      "comment": "Title shown in the main window when no server has been set up.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Servers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有服务器"
+          }
+        }
+      }
+    },
+    "mainWindow.noTorrents.addLinkButton": {
+      "comment": "Button in the empty torrent list view that opens the Add Torrent sheet for a magnet link or web address.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Link…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加链接…"
+          }
+        }
+      }
+    },
+    "mainWindow.noTorrents.addTorrentButton": {
+      "comment": "Button in the empty torrent list view that opens the Add Torrent sheet for a .torrent file.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Torrent…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加种子…"
+          }
+        }
+      }
+    },
+    "mainWindow.noTorrents.message": {
+      "comment": "Description under the empty torrent list title in the main window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a torrent file, magnet link, or URL to get started."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加种子文件、磁力链接或 URL 即可开始。"
+          }
+        }
+      }
+    },
+    "mainWindow.noTorrents.title": {
+      "comment": "Title shown in the main window when the server has no torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Torrents Yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有种子"
+          }
+        }
+      }
+    },
+    "menu.app.about": {
+      "comment": "Item in the app menu that opens the About window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About TransmissionSwift"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于 TransmissionSwift"
+          }
+        }
+      }
+    },
+    "menu.app.checkForUpdates": {
+      "comment": "Item in the app menu that checks for a newer version of the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新…"
+          }
+        }
+      }
+    },
+    "menu.app.preferences": {
+      "comment": "Item in the app menu that opens the Settings window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferences…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偏好设置…"
+          }
+        }
+      }
+    },
+    "menu.edit.copyMagnetLink": {
+      "comment": "Item in the Edit menu that copies the magnet links of the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Magnet Link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制磁力链接"
+          }
+        }
+      }
+    },
+    "menu.edit.find": {
+      "comment": "Item in the Edit menu that moves focus to the torrent search field.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找…"
+          }
+        }
+      }
+    },
+    "menu.file.addLink": {
+      "comment": "Item in the File menu that opens the Add Torrent sheet for a magnet link or web address.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Link…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加链接…"
+          }
+        }
+      }
+    },
+    "menu.file.addTorrent": {
+      "comment": "Item in the File menu that opens the Add Torrent sheet for a .torrent file.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Torrent…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加种子…"
+          }
+        }
+      }
+    },
+    "menu.help.reportBug": {
+      "comment": "Item in the Help menu that opens the bug report form on GitHub.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report Bug…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告问题…"
+          }
+        }
+      }
+    },
+    "menu.server.noServers": {
+      "comment": "Disabled text in the Server menu when no server has been set up.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No servers configured"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配置服务器"
+          }
+        }
+      }
+    },
+    "menu.server.serverSettings": {
+      "comment": "Last item in the Server menu; opens the Servers pane in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server Settings…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器设置…"
+          }
+        }
+      }
+    },
+    "menu.server.title": {
+      "comment": "Name of the Server menu in the menu bar, which lists the saved servers.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器"
+          }
+        }
+      }
+    },
+    "menu.torrent.editLabels": {
+      "comment": "Item in the Torrent menu that opens the Edit Labels sheet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Labels…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑标签…"
+          }
+        }
+      }
+    },
+    "menu.torrent.pause": {
+      "comment": "Item in the Torrent menu that pauses the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停"
+          }
+        }
+      }
+    },
+    "menu.torrent.priority": {
+      "comment": "Submenu in the Torrent menu that sets the bandwidth priority of the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Priority"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优先级"
+          }
+        }
+      }
+    },
+    "menu.torrent.priorityHigh": {
+      "comment": "Item in the Torrent > Priority submenu: high bandwidth priority.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高"
+          }
+        }
+      }
+    },
+    "menu.torrent.priorityLow": {
+      "comment": "Item in the Torrent > Priority submenu: low bandwidth priority.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低"
+          }
+        }
+      }
+    },
+    "menu.torrent.priorityNormal": {
+      "comment": "Item in the Torrent > Priority submenu: normal bandwidth priority.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正常"
+          }
+        }
+      }
+    },
+    "menu.torrent.reannounce": {
+      "comment": "Item in the Torrent menu that asks the trackers for more peers for the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reannounce to Trackers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向 Tracker 重新汇报"
+          }
+        }
+      }
+    },
+    "menu.torrent.remove": {
+      "comment": "Item in the Torrent menu that removes the selected torrents and keeps their data (asks for confirmation first).",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除…"
+          }
+        }
+      }
+    },
+    "menu.torrent.removeAndDeleteData": {
+      "comment": "Item in the Torrent menu that removes the selected torrents and deletes their downloaded data (asks for confirmation first).",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove and Delete Data…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除并删除数据…"
+          }
+        }
+      }
+    },
+    "menu.torrent.rename": {
+      "comment": "Item in the Torrent menu that opens the Rename Torrent sheet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名…"
+          }
+        }
+      }
+    },
+    "menu.torrent.resume": {
+      "comment": "Item in the Torrent menu that resumes the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "menu.torrent.setLocation": {
+      "comment": "Item in the Torrent menu that opens the Set Location sheet.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Location…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置位置…"
+          }
+        }
+      }
+    },
+    "menu.torrent.title": {
+      "comment": "Name of the Torrent menu in the menu bar.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torrent"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "种子"
+          }
+        }
+      }
+    },
+    "menu.torrent.toggleAll": {
+      "comment": "Item in the Torrent menu that starts every stopped torrent and stops every running one.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start or Stop All"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动或停止全部"
+          }
+        }
+      }
+    },
+    "menu.torrent.toggleSelected": {
+      "comment": "Item in the Torrent menu that starts each selected torrent that is stopped and stops each one that is running.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start or Stop Selected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动或停止所选"
+          }
+        }
+      }
+    },
+    "menu.torrent.verify": {
+      "comment": "Item in the Torrent menu that rechecks the downloaded data of the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify Local Data"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验本地数据"
+          }
+        }
+      }
+    },
+    "menu.view.hideInspector": {
+      "comment": "Item in the View menu that hides the torrent details panel (the inspector).",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Inspector"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏检查器"
+          }
+        }
+      }
+    },
+    "menu.view.hideSidebar": {
+      "comment": "Item in the View menu that hides the sidebar of the main window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Sidebar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏侧边栏"
+          }
+        }
+      }
+    },
+    "menu.view.showInspector": {
+      "comment": "Item in the View menu that shows the torrent details panel (the inspector).",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Inspector"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示检查器"
+          }
+        }
+      }
+    },
+    "menu.view.showSidebar": {
+      "comment": "Item in the View menu that shows the sidebar of the main window.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Sidebar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示侧边栏"
+          }
+        }
+      }
+    },
+    "removeConfirm.cancelButton": {
+      "comment": "Cancel button of the dialog that asks before removing torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "removeConfirm.deleteDataMessage": {
+      "comment": "Message of the remove confirmation dialog when the downloaded files will also be deleted.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The torrents and their downloaded data will be deleted from the server."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "种子及其已下载数据将从服务器删除。"
+          }
+        }
+      }
+    },
+    "removeConfirm.fallbackTitle": {
+      "comment": "Title of the remove confirmation dialog when the number of torrents is not known.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除种子"
+          }
+        }
+      }
+    },
+    "removeConfirm.keepDataMessage": {
+      "comment": "Message of the remove confirmation dialog when the downloaded files stay on the server.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The torrents will be removed from the list. Downloaded data stays on the server."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "种子将从列表移除；已下载数据保留在服务器上。"
+          }
+        }
+      }
+    },
+    "removeConfirm.removeButton": {
+      "comment": "Destructive confirm button of the dialog that asks before removing torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        }
+      }
+    },
+    "removeConfirm.title": {
+      "comment": "Title of the dialog that asks before removing torrents. The placeholder is the number of torrents to remove.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Remove %1$(count)lld Torrent?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Remove %1$(count)lld Torrents?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "移除 %1$(count)lld 个种子？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "serverListError.okButton": {
+      "comment": "Button that dismisses the alert shown when the saved server list could not be read.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
+          }
+        }
+      }
+    },
+    "serverListError.title": {
+      "comment": "Title of the alert shown when the saved server list could not be read at launch.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server List Not Loaded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器列表未加载"
+          }
+        }
+      }
+    },
+    "serverStats.activeTimeLabel": {
+      "comment": "Row label in the server statistics popover for how long the daemon has been running.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active time"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动时间"
+          }
+        }
+      }
+    },
+    "serverStats.allTimeSection": {
+      "comment": "Section heading in the server statistics popover for cumulative figures across all daemon sessions.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All time"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部时间"
+          }
+        }
+      }
+    },
+    "serverStats.currentSection": {
+      "comment": "Section heading in the server statistics popover for figures since the daemon last started.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current session"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前会话"
+          }
+        }
+      }
+    },
+    "serverStats.downloadedLabel": {
+      "comment": "Row label in the server statistics popover for the amount of data downloaded.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下载"
+          }
+        }
+      }
+    },
+    "serverStats.filesAddedLabel": {
+      "comment": "Row label in the server statistics popover for the number of torrents added.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files added"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加文件"
+          }
+        }
+      }
+    },
+    "serverStats.ratioLabel": {
+      "comment": "Row label in the server statistics popover for the upload to download ratio.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ratio"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享率"
+          }
+        }
+      }
+    },
+    "serverStats.sessionsLabel": {
+      "comment": "Row label in the All time section of the server statistics popover for how many times the daemon has been started.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话"
+          }
+        }
+      }
+    },
+    "serverStats.unavailable": {
+      "comment": "Shown in the server statistics popover when no statistics are available.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statistics unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计不可用"
+          }
+        }
+      }
+    },
+    "serverStats.unavailableCaption": {
+      "comment": "Caption under the unavailable message in the server statistics popover.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server did not report its transfer statistics."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器未报告传输统计。"
+          }
+        }
+      }
+    },
+    "serverStats.uploadedLabel": {
+      "comment": "Row label in the server statistics popover for the amount of data uploaded.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uploaded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已上传"
+          }
+        }
+      }
+    },
+    "serverSwitcher.label": {
+      "comment": "Caption of the server menu in the main window toolbar, used when the toolbar shows icons with text.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器"
+          }
+        }
+      }
+    },
+    "serverSwitcher.noServer": {
+      "comment": "Shown as the server name in the main window toolbar server menu when no server is selected.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Server"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有服务器"
+          }
+        }
+      }
+    },
+    "serverSwitcher.serverSettingsMenuItem": {
+      "comment": "Last item in the toolbar server menu; opens the Servers pane in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server Settings…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器设置…"
+          }
+        }
+      }
+    },
+    "sidebar.defaultFolder": {
+      "comment": "Sidebar filter for torrents in the server's default download folder.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认文件夹"
+          }
+        }
+      }
+    },
+    "sidebar.foldersSection": {
+      "comment": "Section heading in the sidebar for filtering torrents by download folder.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        }
+      }
+    },
+    "sidebar.labelsSection": {
+      "comment": "Section heading in the sidebar for filtering torrents by label.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labels"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标签"
+          }
+        }
+      }
+    },
+    "sidebar.noLabel": {
+      "comment": "Sidebar filter for torrents without any label.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No label"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无标签"
+          }
+        }
+      }
+    },
+    "sidebar.statusSection": {
+      "comment": "Section heading in the sidebar for filtering torrents by state (downloading, seeding and so on).",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态"
+          }
+        }
+      }
+    },
+    "sidebar.trackersSection": {
+      "comment": "Section heading in the sidebar for filtering torrents by tracker.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trackers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracker 服务器"
+          }
+        }
+      }
+    },
+    "statusBar.altSpeedHelp": {
+      "comment": "Tooltip of the status bar button that turns the alternative (turtle) speed limits on or off.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternative speed limits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备用速度限制"
+          }
+        }
+      }
+    },
+    "statusBar.awaitingKeychain": {
+      "comment": "Status bar text while waiting for macOS to allow access to the saved server password.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for keychain access…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待钥匙串访问…"
+          }
+        }
+      }
+    },
+    "statusBar.connecting": {
+      "comment": "Status bar text at the bottom of the main window while connecting, when the server has no name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接…"
+          }
+        }
+      }
+    },
+    "statusBar.connectingToServer": {
+      "comment": "Status bar text at the bottom of the main window while connecting. The placeholder is the server's name as set in Settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to %1$(name)@…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接到 %1$(name)@…"
+          }
+        }
+      }
+    },
+    "statusBar.disconnected": {
+      "comment": "Status bar text when the app is not connected to the server.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已断开"
+          }
+        }
+      }
+    },
+    "statusBar.donateHelp": {
+      "comment": "Tooltip of the heart button in the status bar that opens the page for supporting the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support TransmissionSwift"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 TransmissionSwift"
+          }
+        }
+      }
+    },
+    "statusBar.freeSpace": {
+      "comment": "Status bar button showing free disk space in the server's download folder. The placeholder is a formatted size, for example 120 GB.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$(size)@ free"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩余 %1$(size)@"
+          }
+        }
+      }
+    },
+    "statusBar.freeSpaceHelp": {
+      "comment": "Tooltip of the free space button in the status bar.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to refresh free space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击刷新可用空间"
+          }
+        }
+      }
+    },
+    "statusBar.ratio": {
+      "comment": "Status bar text showing the overall upload to download ratio. The placeholder is a decimal number, for example 1.25.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ratio %1$(ratio)@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享率 %1$(ratio)@"
+          }
+        }
+      }
+    },
+    "statusBar.reconnectingHelp": {
+      "comment": "Tooltip of the Reconnecting label in the status bar.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server isn't answering. Retrying automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器没有响应，正在自动重试。"
+          }
+        }
+      }
+    },
+    "statusBar.reconnectingLabel": {
+      "comment": "Status bar label shown while the app retries a server that stopped answering.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecting…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新连接…"
+          }
+        }
+      }
+    },
+    "statusBar.reportBugHelp": {
+      "comment": "Tooltip of the ladybug button in the status bar that opens the bug report form on GitHub.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a bug on GitHub"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 GitHub 上报告问题"
+          }
+        }
+      }
+    },
+    "statusBar.serverStatsHelp": {
+      "comment": "Tooltip of the status bar button that opens the server statistics popover.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server statistics"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器统计"
+          }
+        }
+      }
+    },
+    "statusBar.torrentSummary": {
+      "comment": "Status bar at the bottom of the main window. First number: torrents on the server; second: how many of them are active.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$#@torrents@ · %2$#@active@"
+          },
+          "substitutions": {
+            "torrents": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld torrent"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld torrents"
+                    }
+                  }
+                }
+              }
+            },
+            "active": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld active"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld active"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$#@torrents@ · %2$#@active@"
+          },
+          "substitutions": {
+            "torrents": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld 个种子"
+                    }
+                  }
+                }
+              }
+            },
+            "active": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld 个活动"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "toolbar.addButton": {
+      "comment": "Toolbar button in the main window that opens the Add Torrent sheet for a .torrent file.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
+      }
+    },
+    "toolbar.addHelp": {
+      "comment": "Tooltip of the toolbar button that adds a .torrent file.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add torrent file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加种子文件"
+          }
+        }
+      }
+    },
+    "toolbar.addLinkButton": {
+      "comment": "Toolbar button in the main window that opens the Add Torrent sheet for a magnet link or web address.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加链接"
+          }
+        }
+      }
+    },
+    "toolbar.addLinkHelp": {
+      "comment": "Tooltip of the toolbar button that adds a magnet link or web address.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add magnet link or URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加磁力链接或 URL"
+          }
+        }
+      }
+    },
+    "toolbar.pauseButton": {
+      "comment": "Toolbar button in the main window that pauses the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停"
+          }
+        }
+      }
+    },
+    "toolbar.pauseHelp": {
+      "comment": "Tooltip of the toolbar button that pauses the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause selected torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停所选种子"
+          }
+        }
+      }
+    },
+    "toolbar.removeButton": {
+      "comment": "Toolbar button in the main window that removes the selected torrents (asks for confirmation first).",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        }
+      }
+    },
+    "toolbar.removeHelp": {
+      "comment": "Tooltip of the toolbar button that removes the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove selected torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除所选种子"
+          }
+        }
+      }
+    },
+    "toolbar.resumeButton": {
+      "comment": "Toolbar button in the main window that resumes the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "toolbar.resumeHelp": {
+      "comment": "Tooltip of the toolbar button that resumes the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume selected torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续所选种子"
+          }
+        }
+      }
+    },
+    "toolbar.searchButton": {
+      "comment": "Toolbar button in the main window that opens the torrent search field when the toolbar is too narrow to show it.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索"
+          }
+        }
+      }
+    },
+    "toolbar.searchHelp": {
+      "comment": "Tooltip of the toolbar button that opens the torrent search field.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索种子"
+          }
+        }
+      }
+    },
+    "toolbar.searchPlaceholder": {
+      "comment": "Placeholder of the search field in the main window toolbar that filters the torrent list.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索种子"
+          }
+        }
+      }
+    },
+    "toolbar.setLocationButton": {
+      "comment": "Toolbar button in the main window that opens the Set Location sheet for the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Location"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置位置"
+          }
+        }
+      }
+    },
+    "toolbar.setLocationHelp": {
+      "comment": "Tooltip of the toolbar button that changes the download folder of the selected torrents.",
+      "extractionState": "manual",
+      "localizations": {
+        "en-GB": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set download location for selected torrents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置所选种子的下载位置"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.1"
+}

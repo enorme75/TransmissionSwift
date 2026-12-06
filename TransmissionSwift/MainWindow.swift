@@ -1,17 +1,96 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import SwiftUI
 import TransmissionCore
+
+#if DEBUG
 import TransmissionTestSupport
+#endif
 
 private enum Layout {
     static let sidebarMin: CGFloat = 180
     static let sidebarIdeal: CGFloat = 212
     static let sidebarMax: CGFloat = 600
-    static let contentMin: CGFloat = 400
     static let inspectorMin: CGFloat = 280
     static let inspectorIdeal: CGFloat = 322
-    static let inspectorAbsMax: CGFloat = 1200
-    static let windowMin: CGFloat = 1060
+    static let inspectorMax: CGFloat = 600
+    static let contentMin: CGFloat = 480
+    static let contentIdeal: CGFloat = 640
+}
+
+/// The frame AppKit autosaves for a `Window` scene, repaired before the window
+/// is restored.
+///
+/// A frame saved on a larger display, or before a resolution change, comes back
+/// on every launch. macOS 27 can throw while placing one that no longer fits,
+/// which kills the app during its first layout, and the saved frame puts it back
+/// in the same state next launch. Clamping the stored value before the window
+/// exists leaves AppKit nothing to repair, without touching the frame of a
+/// window that is already visible.
+enum RestoredWindowFrame {
+    /// The default AppKit uses for a scene's window, keyed by its `Window` id.
+    nonisolated static func key(for windowID: String) -> String { "NSWindow Frame \(windowID)" }
+
+    /// Rewrites the saved frame when it no longer fits the current displays.
+    /// Returns the replacement, or nil when nothing needed to change.
+    @discardableResult
+    static func clampToDisplays(
+        named windowID: String, screens: [CGRect]? = nil, defaults: UserDefaults = .standard
+    ) -> String? {
+        let key = key(for: windowID)
+        guard let stored = defaults.string(forKey: key),
+            let clamped = clamped(stored, screens: screens ?? NSScreen.screens.map(\.visibleFrame))
+        else { return nil }
+        defaults.set(clamped, forKey: key)
+        return clamped
+    }
+
+    /// The stored value is eight space-separated numbers: the window frame,
+    /// then the visible frame of the display it was saved on. Nil when the
+    /// value is unreadable or already fits a current display.
+    nonisolated static func clamped(_ stored: String, screens: [CGRect]) -> String? {
+        let values = stored.split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
+        guard values.count == 8, values.allSatisfy(\.isFinite), !screens.isEmpty else { return nil }
+        let frame = CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+        guard frame.width > 0, frame.height > 0 else { return nil }
+
+        let visible = screens.filter { $0.intersects(frame) }
+        let fitted: CGRect
+        let screen: CGRect
+        if visible.isEmpty {
+            // The display it was saved on is gone: centre it on the primary one.
+            guard let primary = screens.first else { return nil }
+            fitted = centred(frame, in: primary)
+            screen = primary
+        } else if visible.count == 1,
+            frame.width > visible[0].width || frame.height > visible[0].height
+        {
+            // Too big for the display it sits on: shrink it back into view. A
+            // frame spanning two displays is a placement the user chose; leave
+            // it alone.
+            fitted = centred(frame, in: visible[0])
+            screen = visible[0]
+        } else {
+            return nil
+        }
+
+        return [
+            fitted.minX, fitted.minY, fitted.width, fitted.height,
+            screen.minX, screen.minY, screen.width, screen.height,
+        ].map { String(format: "%g", $0) }.joined(separator: " ")
+    }
+
+    /// `frame` shrunk to `screen` if needed and centred inside it.
+    nonisolated private static func centred(_ frame: CGRect, in screen: CGRect) -> CGRect {
+        let size = CGSize(
+            width: min(frame.width, screen.width), height: min(frame.height, screen.height))
+        return CGRect(
+            x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
+            width: size.width, height: size.height)
+    }
 }
 
 struct MainWindow: View {
@@ -20,9 +99,21 @@ struct MainWindow: View {
     @Environment(ConnectionCoordinator.self) private var connection
     @Environment(\.openWindow) private var openWindow
     @AppStorage(PreferenceKeys.prefsPendingNavTab) private var pendingNavTab: String = ""
-    @AppStorage(PreferenceKeys.inspectorWidth) private var storedInspectorWidth: Double = Double(Layout.inspectorIdeal)
+    /// The saved inspector width, read once. It is written back through plain
+    /// `UserDefaults`, not `@AppStorage`: invalidating this view on every width
+    /// change re-applies `inspectorColumnWidth` and pins the column.
+    @State private var initialInspectorWidth: CGFloat = {
+        let saved = UserDefaults.standard.double(forKey: PreferenceKeys.inspectorWidth)
+        let width = saved > 0 ? CGFloat(saved) : Layout.inspectorIdeal
+        return min(max(width, Layout.inspectorMin), Layout.inspectorMax)
+    }()
+    /// The View menu's sidebar command writes this preference from outside any
+    /// animation, so changes are mirrored into `columnVisibility` inside one.
+    @AppStorage(PreferenceKeys.sidebarVisible) private var sidebarVisible = true
+    @State private var columnVisibility: NavigationSplitViewVisibility =
+        UserDefaults.standard.object(forKey: PreferenceKeys.sidebarVisible) as? Bool == false
+        ? .detailOnly : .all
     @AppStorage(PreferenceKeys.startMinimized) private var startMinimized = false
-    @State private var windowWidth: CGFloat = Layout.windowMin
     @State private var didApplyStartMinimized = false
     @State private var openBus = OpenRequestBus.shared
 
@@ -32,130 +123,125 @@ struct MainWindow: View {
         profileStore.activeProfile == nil
     }
 
-    /// Inspector width clamped to whatever space is actually available.
-    /// Shrinks automatically when the window narrows; never below inspectorMin.
-    private var inspectorWidth: CGFloat {
-        let available = windowWidth - Layout.sidebarMin - Layout.contentMin
-        let cap = max(Layout.inspectorMin, min(Layout.inspectorAbsMax, available))
-        return min(CGFloat(storedInspectorWidth), cap)
+    /// Observes the torrent list only while an open request is pending, so a
+    /// regular poll does not re-evaluate the whole window.
+    private var pendingOpenTorrentIDs: [Torrent.ID] {
+        guard openBus.request != nil else { return [] }
+        return store.list.torrents.map(\.id)
     }
 
     var body: some View {
         @Bindable var ui = store.ui
 
-        HStack(spacing: 0) {
-            splitView
-            if store.inspector.isVisible {
-                InspectorResizeHandle(
-                    storedWidth: $storedInspectorWidth,
-                    clampedWidth: inspectorWidth,
-                    min: Layout.inspectorMin,
-                    ideal: Layout.inspectorIdeal,
-                    max: min(Layout.inspectorAbsMax, windowWidth - Layout.sidebarMin - Layout.contentMin)
+        splitView
+            .frame(minHeight: 600)
+            .onAppear {
+                // "Start minimised": miniaturise once on launch. Done here (rather
+                // than the app delegate) so it targets the actual main window.
+                if startMinimized, !didApplyStartMinimized {
+                    didApplyStartMinimized = true
+                    NSApp.keyWindow?.miniaturize(nil)
+                }
+            }
+            // Apply (or retry) a pending "open torrent" request from an App Intent.
+            // Retries when the torrent list reloads after a server switch.
+            .task { applyOpenRequest() }
+            .onChange(of: openBus.request) { _, _ in applyOpenRequest() }
+            .onChange(of: pendingOpenTorrentIDs) { _, _ in applyOpenRequest() }
+            .sheet(isPresented: $ui.showAddTorrent) {
+                AddTorrentSheet(
+                    isPresented: $ui.showAddTorrent,
+                    initialMode: ui.addTorrentStartMode,
+                    prefilledURL: ui.addTorrentPrefilledURL
                 )
-                InspectorView()
-                    .frame(width: inspectorWidth)
-                    .frame(maxHeight: .infinity)
             }
-        }
-        .frame(minWidth: Layout.windowMin, minHeight: 600)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
-        } action: {
-            windowWidth = $0
-        }
-        .onAppear {
-            // "Start minimized": miniaturize once on launch. Done here (rather
-            // than the app delegate) so it targets the actual main window.
-            if startMinimized, !didApplyStartMinimized {
-                didApplyStartMinimized = true
-                NSApp.keyWindow?.miniaturize(nil)
+            .sheet(isPresented: $ui.showEditLabels) {
+                EditLabelsSheet(
+                    isPresented: $ui.showEditLabels,
+                    ids: ui.editLabelsTargetIDs
+                )
             }
-        }
-        .onChange(of: hasNoServer) { _, noServer in
-            // The status bar (which owns the Dock badge) is hidden with no
-            // server configured — clear any stale count.
-            if noServer { NSApp.dockTile.badgeLabel = "" }
-        }
-        // Apply (or retry) a pending "open torrent" request from an App Intent.
-        // Retries when the torrent list reloads after a server switch.
-        .task { applyOpenRequest() }
-        .onChange(of: openBus.request) { _, _ in applyOpenRequest() }
-        .onChange(of: store.list.torrents) { _, _ in applyOpenRequest() }
-        .sheet(isPresented: $ui.showAddTorrent) {
-            AddTorrentSheet(
-                isPresented: $ui.showAddTorrent,
-                initialMagnetMode: ui.addTorrentStartInMagnetMode,
-                prefilledURL: ui.addTorrentPrefilledURL,
-                serverName: profileStore.activeProfile?.label
-            )
-        }
-        .sheet(isPresented: $ui.showEditLabels) {
-            EditLabelsSheet(
-                isPresented: $ui.showEditLabels,
-                ids: ui.editLabelsTargetIDs
-            )
-        }
-        .sheet(isPresented: $ui.showSetLocation) {
-            SetLocationSheet(
-                isPresented: $ui.showSetLocation,
-                ids: ui.setLocationTargetIDs,
-                serverName: profileStore.activeProfile?.label
-            )
-        }
-        .sheet(isPresented: $ui.showRenameTorrent) {
-            if let id = ui.renameTorrentTargetID {
-                RenameTorrentSheet(isPresented: $ui.showRenameTorrent, id: id)
+            .sheet(isPresented: $ui.showSetLocation) {
+                SetLocationSheet(
+                    isPresented: $ui.showSetLocation,
+                    ids: ui.setLocationTargetIDs
+                )
             }
-        }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first else { return false }
-            let accepted = url.pathExtension == "torrent" || url.scheme == "magnet"
-            if accepted {
-                store.addFromExternalURL(url)
+            .sheet(isPresented: $ui.showRenameTorrent) {
+                if let id = ui.renameTorrentTargetID {
+                    RenameTorrentSheet(isPresented: $ui.showRenameTorrent, id: id)
+                }
             }
-            return accepted
-        }
-        .confirmationDialog(
-            removeDialogTitle,
-            isPresented: Binding(
-                get: { store.actions.pendingRemoval != nil },
-                set: { if !$0 { store.actions.cancelPendingRemoval() } }
-            ),
-            presenting: store.actions.pendingRemoval
-        ) { _ in
-            Button("Remove", role: .destructive) { store.actions.confirmPendingRemoval() }
-            Button("Cancel", role: .cancel) { store.actions.cancelPendingRemoval() }
-        } message: { pending in
-            Text(removeDialogMessage(for: pending))
-        }
-        .alert(
-            store.lastActionError?.title ?? "Action Failed",
-            isPresented: Binding(
-                get: { store.lastActionError != nil },
-                set: { if !$0 { store.lastActionError = nil } }
-            ),
-            presenting: store.lastActionError
-        ) { _ in
-            Button("OK", role: .cancel) { store.lastActionError = nil }
-        } message: { error in
-            Text(error.localizedDescription)
-        }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let url = urls.first else { return false }
+                let scheme = url.scheme?.lowercased()
+                let accepted =
+                    url.pathExtension == "torrent" || scheme == "magnet" || scheme == "http"
+                    || scheme == "https"
+                if accepted {
+                    store.addFromExternalURL(url)
+                }
+                return accepted
+            }
+            .confirmationDialog(
+                removeDialogTitle,
+                isPresented: Binding(
+                    get: { store.actions.pendingRemoval != nil },
+                    set: { if !$0 { store.actions.cancelPendingRemoval() } }
+                ),
+                presenting: store.actions.pendingRemoval
+            ) { _ in
+                Button(.App.removeConfirmRemoveButton, role: .destructive) { store.actions.confirmPendingRemoval() }
+                Button(.App.removeConfirmCancelButton, role: .cancel) { store.actions.cancelPendingRemoval() }
+            } message: { pending in
+                Text(removeDialogMessage(for: pending))
+            }
+            .alert(
+                Text(store.lastActionError?.title ?? .App.actionErrorTitle),
+                isPresented: Binding(
+                    get: { store.lastActionError != nil },
+                    set: { if !$0 { store.lastActionError = nil } }
+                ),
+                presenting: store.lastActionError
+            ) { _ in
+                Button(.App.actionErrorOkButton, role: .cancel) { store.lastActionError = nil }
+            } message: { error in
+                Text(error.localizedDescription)
+            }
+            .alert(
+                .App.serverListErrorTitle,
+                isPresented: Binding(
+                    get: { profileStore.loadError != nil },
+                    set: { if !$0 { profileStore.acknowledgeLoadError() } }
+                ),
+                presenting: profileStore.loadError
+            ) { _ in
+                Button(.App.serverListErrorOkButton, role: .cancel) { profileStore.acknowledgeLoadError() }
+            } message: { error in
+                Text(error.localizedDescription)
+            }
     }
 
     // MARK: - Split view
 
     private var splitView: some View {
         @Bindable var store = store
-        @Bindable var list = store.list
-        return NavigationSplitView {
+        @Bindable var inspector = store.inspector
+        return NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
                 .navigationSplitViewColumnWidth(
-                    min: Layout.sidebarMin, ideal: Layout.sidebarIdeal, max: Layout.sidebarMax)
+                    min: Layout.sidebarMin, ideal: Layout.sidebarIdeal, max: Layout.sidebarMax
+                )
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             listPane
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationSplitViewColumnWidth(min: Layout.contentMin, ideal: Layout.contentIdeal)
                 .navigationTitle(profileStore.activeProfile?.label ?? "Transmission")
+                // Kept for the Window menu, but not drawn: in the toolbar the
+                // title can't shrink and holds the window ~190pt wider. The
+                // server switcher shows the name instead.
+                .toolbar(removing: .title)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     // No connection exists in the no-server state, so the status
                     // bar's counts/connection text would be misleading — hide it.
@@ -163,19 +249,53 @@ struct MainWindow: View {
                         StatusBarView()
                     }
                 }
-                .searchable(
-                    text: $list.searchQuery,
-                    placement: .toolbar,
-                    prompt: "Search torrents"
-                )
                 .toolbar {
+                    // Our own toggle: the system one lives in the sidebar's
+                    // toolbar section, which in Icon and Text mode can't fit
+                    // its caption and sends it to the overflow menu.
                     ToolbarItem(placement: .navigation) {
-                        serverSwitcherMenu
+                        let title: LocalizedStringResource =
+                            sidebarVisible ? .App.menuViewHideSidebar : .App.menuViewShowSidebar
+                        Button(title, systemImage: "sidebar.left") { sidebarVisible.toggle() }
+                            .help(title)
+                            .accessibilityIdentifier("toolbar.sidebar")
+                    }
+                    ToolbarItem(placement: .navigation) {
+                        ServerSwitcherMenu(onOpenSettings: openServerSettings)
                     }
                     MainToolbar()
                 }
         }
+        // On the split view, so the inspector is a full-height column with its
+        // own toolbar section that pushes the detail's items aside, as in Xcode.
+        .inspector(isPresented: $inspector.isVisible) {
+            InspectorView()
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: { width in
+                    // The column passes through narrower widths while it animates closed.
+                    guard store.inspector.isVisible, width >= Layout.inspectorMin else { return }
+                    UserDefaults.standard.set(Double(width), forKey: PreferenceKeys.inspectorWidth)
+                }
+                .inspectorColumnWidth(
+                    min: Layout.inspectorMin,
+                    ideal: initialInspectorWidth,
+                    max: Layout.inspectorMax
+                )
+                .toolbar {
+                    ToolbarSpacer(.flexible)
+                    InspectorToggle(placement: .column)
+                }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: sidebarVisible) { _, visible in
+            let target: NavigationSplitViewVisibility = visible ? .all : .detailOnly
+            guard columnVisibility != target else { return }
+            withAnimation { columnVisibility = target }
+        }
+        .onChange(of: columnVisibility) { _, visibility in
+            sidebarVisible = visibility != .detailOnly
+        }
     }
 
     // MARK: - Server switcher
@@ -189,15 +309,17 @@ struct MainWindow: View {
 
     /// Title / message for the remove confirmation dialog.
     private var removeDialogTitle: String {
-        guard let pending = store.actions.pendingRemoval else { return "Remove Torrents" }
-        return pending.ids.count == 1 ? "Remove Torrent?" : "Remove \(pending.ids.count) Torrents?"
+        guard let pending = store.actions.pendingRemoval else {
+            return String(localized: .App.removeConfirmFallbackTitle)
+        }
+        return String(localized: .App.removeConfirmTitle(count: pending.ids.count))
     }
 
     private func removeDialogMessage(for pending: PendingRemoval) -> String {
         if pending.deleteLocalData {
-            return "The torrents and their downloaded data will be deleted from the server."
+            return String(localized: .App.removeConfirmDeleteDataMessage)
         }
-        return "The torrents will be removed from the list. Downloaded data stays on the server."
+        return String(localized: .App.removeConfirmKeepDataMessage)
     }
 
     /// Applies a pending "open torrent" request from an App Intent: switch to
@@ -221,36 +343,6 @@ struct MainWindow: View {
         store.inspector.isVisible = true
     }
 
-    private var serverSwitcherMenu: some View {
-        Menu {
-            ForEach(profileStore.profiles) { profile in
-                Toggle(
-                    isOn: Binding(
-                        get: { profileStore.activeProfile?.id == profile.id },
-                        set: { on in if on { try? profileStore.setActive(profile.id) } }
-                    )
-                ) {
-                    Text(profile.label)
-                }
-            }
-            Divider()
-            Button("Server Settings…") {
-                openServerSettings()
-            }
-        } label: {
-            if profileStore.profiles.count > 1 {
-                Label(
-                    profileStore.activeProfile?.label ?? "No Server",
-                    systemImage: "server.rack"
-                )
-            } else {
-                Image(systemName: "server.rack")
-            }
-        }
-        .help(profileStore.activeProfile?.label ?? "Server")
-        .accessibilityIdentifier("toolbar.serverSwitcher")
-    }
-
     // MARK: - List pane
 
     @ViewBuilder
@@ -263,25 +355,30 @@ struct MainWindow: View {
         } else {
             switch store.connection {
             case .connecting:
-                connectingPlaceholder(message: "Connecting to \(profileStore.activeProfile?.label ?? "server")…")
+                if let label = profileStore.activeProfile?.label {
+                    connectingPlaceholder(message: .App.mainWindowConnectingToServer(name: label))
+                } else {
+                    connectingPlaceholder(message: .App.mainWindowConnecting)
+                }
             case .awaitingKeychain:
-                connectingPlaceholder(message: "Waiting for keychain access…")
+                connectingPlaceholder(message: .App.mainWindowAwaitingKeychain)
             case .disconnected(let reason):
                 disconnectedView(reason: reason)
             case .connected:
                 if !store.list.searchQuery.isEmpty && store.list.visibleTorrents.isEmpty {
-                    ContentUnavailableView.search(text: store.list.searchQuery)
-                        .overlay(alignment: .bottom) {
-                            HStack(spacing: 8) {
-                                Button("Clear Search") { store.list.searchQuery = "" }
-                                Button("Reset Filters") {
-                                    store.list.searchQuery = ""
-                                    store.list.resetFilters()
-                                }
-                            }
-                            .buttonStyle(.borderless)
-                            .padding(.bottom, 48)
+                    ContentUnavailableView {
+                        Label(
+                            .App.mainWindowNoResultsTitle(query: store.list.searchQuery), systemImage: "magnifyingglass"
+                        )
+                    } description: {
+                        Text(.App.mainWindowNoResultsMessage)
+                    } actions: {
+                        Button(.App.mainWindowNoResultsClearSearchButton) { store.list.searchQuery = "" }
+                        Button(.App.mainWindowNoResultsResetFiltersButton) {
+                            store.list.searchQuery = ""
+                            store.list.resetFilters()
                         }
+                    }
                 } else if store.list.torrents.isEmpty {
                     noTorrentsView
                 } else {
@@ -291,47 +388,40 @@ struct MainWindow: View {
         }
     }
 
-    private func connectingPlaceholder(message: String) -> some View {
+    private func connectingPlaceholder(message: LocalizedStringResource) -> some View {
         // Deliberately NOT a live TorrentListView: a second table bound to the
         // same store during the connecting→connected transition caused
         // coordinators to race each other's selection writes (empty write
-        // clobbering the real selection). Inert background + overlay only.
-        ZStack {
-            Rectangle()
-                .fill(.background)
-            VStack(spacing: 16) {
-                ProgressView()
-                Text(message)
-                    .font(.headline)
-                Button("Cancel") {
-                    store.simulateConnection(.disconnected(reason: "Cancelled by user"))
-                }
+        // clobbering the real selection). Inert placeholder only.
+        ContentUnavailableView {
+            ProgressView()
+        } description: {
+            Text(message)
+        } actions: {
+            Button(.App.mainWindowConnectingCancelButton) {
+                store.simulateConnection(
+                    .disconnected(reason: String(localized: .App.mainWindowConnectingCancelledReason)))
             }
-            .padding(.horizontal, 36)
-            .padding(.vertical, 28)
-            .background(
-                .regularMaterial,
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .shadow(radius: 12, y: 4)
         }
     }
 
     private func disconnectedView(reason: String) -> some View {
         let profile = profileStore.activeProfile
-        let address = profile.map { "\($0.host):\($0.port)" } ?? "unknown host"
         return ContentUnavailableView {
-            Label("Connection Lost", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+            Label(.App.mainWindowDisconnectedTitle, systemImage: "network.slash")
         } description: {
-            Text("Could not connect to \(address).\n\(reason)")
+            if let profile {
+                Text(.App.mainWindowDisconnectedMessage(host: profile.host, port: String(profile.port), reason: reason))
+            } else {
+                Text(.App.mainWindowDisconnectedMessageNoServer(reason: reason))
+            }
         } actions: {
-            Button("Reconnect") {
+            Button(.App.mainWindowDisconnectedReconnectButton) {
                 guard let profile else { return }
                 Task { await connection.connect(to: profile) }
             }
             .buttonStyle(.glassProminent)
-            Button("Server Settings…") {
+            Button(.App.mainWindowDisconnectedServerSettingsButton) {
                 openServerSettings()
             }
         }
@@ -339,23 +429,23 @@ struct MainWindow: View {
 
     private var noTorrentsView: some View {
         ContentUnavailableView {
-            Label("No Torrents Yet", systemImage: "arrow.down.circle")
+            Label(.App.mainWindowNoTorrentsTitle, systemImage: "arrow.down.circle")
         } description: {
-            Text("Add a torrent file or magnet link to get started.")
+            Text(.App.mainWindowNoTorrentsMessage)
         } actions: {
-            Button("Add Torrent…") { store.openAddSheet() }
+            Button(.App.mainWindowNoTorrentsAddTorrentButton) { store.openAddSheet() }
                 .buttonStyle(.glassProminent)
-            Button("Add Magnet Link…") { store.openAddSheet(magnetMode: true) }
+            Button(.App.mainWindowNoTorrentsAddLinkButton) { store.openAddSheet(mode: .link) }
         }
     }
 
     private var noServersView: some View {
         ContentUnavailableView {
-            Label("No Servers", systemImage: "server.rack")
+            Label(.App.mainWindowNoServersTitle, systemImage: "server.rack")
         } description: {
-            Text("Add a Transmission server in Settings to connect and start managing torrents.")
+            Text(.App.mainWindowNoServersMessage)
         } actions: {
-            Button("Add Server…") {
+            Button(.App.mainWindowNoServersAddServerButton) {
                 openServerSettings()
             }
             .buttonStyle(.glassProminent)
@@ -363,46 +453,7 @@ struct MainWindow: View {
     }
 }
 
-// MARK: - Inspector resize handle
-
-private struct InspectorResizeHandle: View {
-    @Binding var storedWidth: Double
-    let clampedWidth: CGFloat
-    let min: CGFloat
-    let ideal: CGFloat
-    let max: CGFloat
-
-    @GestureState private var dragStartWidth: CGFloat? = nil
-
-    var body: some View {
-        Color.clear
-            .frame(width: 8)
-            .overlay(
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
-                    .frame(width: 1)
-            )
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                storedWidth = Double(ideal)
-            }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .updating($dragStartWidth) { _, state, _ in
-                        if state == nil { state = clampedWidth }
-                    }
-                    .onChanged { value in
-                        let start = dragStartWidth ?? clampedWidth
-                        let proposed = start - value.translation.width
-                        storedWidth = Double(Swift.max(min, Swift.min(max, proposed)))
-                    }
-            )
-            .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-            }
-    }
-}
-
+#if DEBUG
 #Preview("No Servers") {
     let store = TorrentStore(service: MockTorrentService(initial: []))
     let emptyProfiles = ServerProfileStore(
@@ -420,3 +471,4 @@ private struct InspectorResizeHandle: View {
         .environment(ConnectionCoordinator(store: store))
         .frame(width: 1100, height: 640)
 }
+#endif

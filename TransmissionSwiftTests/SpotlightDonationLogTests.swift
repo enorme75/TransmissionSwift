@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 
@@ -46,5 +50,19 @@ struct SpotlightDonationLogTests {
         log.forget(serverID: "a", ids: ["a/1"])
         // a/1 was forgotten explicitly, so pruning to nothing reports only a/2.
         #expect(log.prune(serverID: "a", current: []) == ["a/2"])
+    }
+
+    @Test func serverAndTorrentLogsDoNotShareState() {
+        let (defaults, name) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let torrents = SpotlightDonationLog(defaults: defaults, key: "torrents")
+        let servers = SpotlightDonationLog(defaults: defaults, key: "servers")
+
+        _ = torrents.prune(serverID: "server-1", current: ["t1"])
+        _ = servers.prune(serverID: "servers", current: ["s1"])
+
+        // Pruning servers must not report or clear the torrent donations.
+        #expect(servers.prune(serverID: "servers", current: []) == ["s1"])
+        #expect(torrents.prune(serverID: "server-1", current: ["t1"]).isEmpty)
     }
 }

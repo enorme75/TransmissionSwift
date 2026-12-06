@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import TransmissionCore
 
@@ -8,11 +12,14 @@ import TransmissionCore
 ///
 /// Used by SwiftUI previews and as the empty no-server placeholder. Tests
 /// instantiate it directly and choose whether to `startTicking()`.
-public actor MockTorrentService: TorrentService {
+public actor MockTorrentService: TorrentService, PollHealthReporting {
     private var state: [Torrent]
     private var continuation: AsyncThrowingStream<[Torrent], Error>.Continuation?
+    private var healthContinuation: AsyncStream<PollHealth>.Continuation?
+    private var lastHealth: PollHealth = .ok
     private var altSpeed = false
     private var sessionSettingsValue = SessionSettings.sample
+    private let downloadDirectoryValue: String?
     private var tickTask: Task<Void, Never>?
     private var torrentsError: Error?
     private var removeError: Error?
@@ -20,9 +27,15 @@ public actor MockTorrentService: TorrentService {
     /// inspector refreshes.
     public private(set) var inspectorFetchCount = 0
 
-    public init(initial: [Torrent] = MockFixtures.torrents()) {
+    public init(
+        initial: [Torrent] = MockFixtures.torrents(),
+        downloadDirectory: String? = nil
+    ) {
         self.state = initial
+        self.downloadDirectoryValue = downloadDirectory
     }
+
+    public func downloadDirectory() async -> String? { downloadDirectoryValue }
 
     /// When set, `torrents()` throws instead of returning state, letting tests
     /// exercise the "server unreachable" path with no network.
@@ -77,6 +90,7 @@ public actor MockTorrentService: TorrentService {
         }
         if newProgress >= 1 {
             state[index].status = .seeding
+            state[index].activity = .seeding
             state[index].downloadSpeed = 0
             state[index].eta = .infinity
         }
@@ -100,11 +114,28 @@ public actor MockTorrentService: TorrentService {
         return stream
     }
 
+    public func pollHealth() async -> AsyncStream<PollHealth> {
+        healthContinuation?.finish()
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: PollHealth.self, bufferingPolicy: .bufferingNewest(1))
+        healthContinuation = continuation
+        continuation.yield(lastHealth)
+        return stream
+    }
+
+    /// Test hook: drives the reconnecting indicator without a network.
+    public func reportHealth(_ health: PollHealth) {
+        lastHealth = health
+        healthContinuation?.yield(health)
+    }
+
     public func start(_ ids: [Torrent.ID]) async throws {
         let set = Set(ids)
         for index in state.indices where set.contains(state[index].id) {
-            guard state[index].status == .paused || state[index].status == .queued else { continue }
-            state[index].status = state[index].progress >= 1 ? .seeding : .downloading
+            guard state[index].isStopped || state[index].status == .queued else { continue }
+            let isDone = state[index].progress >= 1
+            state[index].status = isDone ? .seeding : .downloading
+            state[index].activity = isDone ? .seeding : .downloading
         }
         broadcast()
     }
@@ -113,6 +144,7 @@ public actor MockTorrentService: TorrentService {
         let set = Set(ids)
         for index in state.indices where set.contains(state[index].id) {
             state[index].status = .paused
+            state[index].activity = .stopped
             state[index].downloadSpeed = 0
             state[index].uploadSpeed = 0
             state[index].eta = nil
@@ -131,6 +163,7 @@ public actor MockTorrentService: TorrentService {
         let set = Set(ids)
         for index in state.indices where set.contains(state[index].id) {
             state[index].status = .checking
+            state[index].activity = .verifying
             state[index].downloadSpeed = 0
             state[index].uploadSpeed = 0
         }
@@ -141,8 +174,7 @@ public actor MockTorrentService: TorrentService {
         let set = Set(ids)
         for index in state.indices where set.contains(state[index].id) {
             for trackerIndex in state[index].trackers.indices {
-                state[index].trackers[trackerIndex].state = .working
-                state[index].trackers[trackerIndex].statusMessage = "Working — announced just now"
+                state[index].trackers[trackerIndex].announceStatus = .working(lastAnnounce: .now)
             }
         }
         broadcast()
@@ -231,8 +263,7 @@ public actor MockTorrentService: TorrentService {
                         tier: tier,
                         host: URL(string: line)?.host ?? line,
                         announce: line,
-                        state: .idle,
-                        statusMessage: "Not yet announced",
+                        announceStatus: .notYetAnnounced,
                         seedCount: 0,
                         leechCount: 0,
                         downloadCount: 0
@@ -330,16 +361,17 @@ public actor MockTorrentService: TorrentService {
 
     public func add(
         fileURL: URL?,
-        magnetURL: String?,
+        linkURL: String?,
         destination: String,
         labels: [String],
         priority: TorrentPriority,
-        startWhenAdded: Bool
+        startWhenAdded: Bool,
+        files addFiles: [TorrentAddFile]
     ) async throws {
         let name: String
         if let url = fileURL {
             name = url.deletingPathExtension().lastPathComponent
-        } else if let magnet = magnetURL {
+        } else if let magnet = linkURL {
             let params = magnet.dropFirst("magnet:?".count).components(separatedBy: "&")
             let raw = params.first(where: { $0.hasPrefix("dn=") })
                 .flatMap { $0.dropFirst(3).removingPercentEncoding }
@@ -347,12 +379,21 @@ public actor MockTorrentService: TorrentService {
         } else {
             name = "New Torrent"
         }
+        let files = addFiles.map {
+            TorrentFile(
+                id: $0.index,
+                name: $0.pathString,
+                size: $0.length,
+                progress: 0,
+                priority: $0.priority,
+                wanted: $0.wanted)
+        }
         let newID = (state.map(\.id).max() ?? 0) + 1
         let torrent = Torrent(
             id: newID,
             name: name,
             hash: String(format: "%040x", newID),
-            size: 1_073_741_824,
+            size: files.isEmpty ? 1_073_741_824 : files.reduce(0) { $0 + $1.size },
             status: startWhenAdded ? .downloading : .paused,
             progress: 0,
             downloadSpeed: startWhenAdded ? 2_097_152 : 0,
@@ -369,7 +410,8 @@ public actor MockTorrentService: TorrentService {
             priority: priority,
             pieces: 2048,
             pieceSize: 512 * 1024,
-            havePieces: 0
+            havePieces: 0,
+            files: files
         )
         state.append(torrent)
         broadcast()

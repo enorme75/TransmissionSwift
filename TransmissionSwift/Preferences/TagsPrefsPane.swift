@@ -1,6 +1,13 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
+
+#if DEBUG
 import TransmissionTestSupport
+#endif
 
 /// Finder-style tag colour management. Lists every tag in use on the daemon
 /// plus any tag that already has a colour assigned (so colours can be cleared
@@ -13,15 +20,15 @@ struct TagsPrefsPane: View {
     private var tags: [String] {
         var names = Set(store.list.facets.labels.map(\.name))
         names.formUnion(tagColors.coloredLabels)
-        return names.sorted()
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     var body: some View {
         if tags.isEmpty {
             ContentUnavailableView(
-                "No Tags",
+                .Preferences.tagsPrefsEmptyTitle,
                 systemImage: "tag",
-                description: Text("Add labels to a torrent to manage their colours here.")
+                description: Text(.Preferences.tagsPrefsEmptyMessage)
             )
         } else {
             Form {
@@ -34,7 +41,7 @@ struct TagsPrefsPane: View {
                         }
                     }
                 } header: {
-                    Text("Tag Colours")
+                    Text(.Preferences.tagsPrefsSectionTitle)
                 }
             }
             .formStyle(.grouped)
@@ -84,11 +91,12 @@ private struct TagColorRadioPicker: View {
                     }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("No colour")
+            .accessibilityLabel(.Preferences.tagsPrefsNoColourLabel)
         }
     }
 }
 
+#if DEBUG
 #Preview {
     let store = TorrentStore(service: MockTorrentService())
     TagsPrefsPane()
@@ -96,3 +104,4 @@ private struct TagColorRadioPicker: View {
         .environment(store)
         .frame(width: 480, height: 420)
 }
+#endif

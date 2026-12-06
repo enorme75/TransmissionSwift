@@ -1,14 +1,87 @@
 # Changelog
 
-All notable changes to TransmissionSwift.
+Special shoutout to my new sponsors! Thank you very much. [Feel free to join them ;)](https://transmissionswift.jvacek.eu/donate/)
 
----
+## 0.9.0
 
-**Versions on or below 0.6.1 need to be manually updated to 0.6.2 or above**. There was a bug in the updater, and you will need to work around it yourself. My sincere apoologies for the inconvenience.
+29th November 2026
 
-Please visit the [release page](https://github.com/jvacek/TransmissionSwift/releases), download TransmissionSwift and replace the current install.
+- Inspector
+  - Tracker cards have an actions menu
+  - Rename, Set Location and Edit Labels are icon buttons now
+  - Last Activity no longer flickers on every poll (thanks @dmikhalsky!)
+- Torrent list
+  - Relative dates age on their own
+  - Anything under a minute reads "Just now"
+- Settings
+  - Refresh intervals are named by what they refresh: Full torrent list, Incremental changes, Free space, each with a line under it
+- Support localisation
+  - Sizes, speeds, durations, progress and ratios format the local way ("1,25", "47 %")
+  - Names, labels and tags sort as Finder does, so Č comes after C rather than after Z
+- Other
+  - Simplify the help text on the path when adding a new torrent
+  - Duplicating a server reports when its stored password couldn't be copied
+  - Spotlight entries refresh whenever the server list changes
+  - "Reannounce to Trackers" is spelled the same in the menu, the context menu and Shortcuts
+  - Stabilise text, English (UK) throughout
 
----
+## 0.8.2
+
+27th November 2026
+
+- Fix crash-loop on launch when a window is restored into a display it no longer fits
+  - Just a note: This issue was raised via the opt-in crash reports. Thank you for turning it on, whoever in Romania with an M1 Max you are.
+
+## 0.8.1
+
+24th November 2026
+
+- Add some extra context to the crash reports so they're a bit more meaningful.
+
+## 0.8.0
+
+14th November 2026
+
+- Requires macOS 26.1 or later
+- Connections
+  - Reconnects on its own after a daemon restart, sleep or network change, with a Reconnecting label
+  - Shows an error when a server can't be reached, instead of connecting forever
+  - Actions and open sheets no longer go to the previous server after switching
+- Torrent list
+  - Drag torrents out as magnet links, and type a name to jump to one
+  - Set priority from the Torrent menu, and see re-check progress while a torrent verifies
+  - Resume and Pause are only enabled when they would change something
+  - Stopped, finished and errored torrents show under Paused, and torrents waiting to verify under Checking
+  - Finder-like look: system row height, flat tag pills, and a header and status bar that blend into the window
+  - Fixed a stale Active count, quick header clicks not flipping the sort, and tag colours after a light/dark switch
+- Inspector
+  - Now a native column like Xcode's, with its tabs at the top and resizing that works
+  - The file list works with the keyboard and VoiceOver, and sorts from a Sort By menu
+  - The Peers tab fits the column, Rename sits next to the name in Metadata, and the empty Options tab is gone
+- Window
+  - Search from a magnifier button (click or ⌘F), and the server switcher shows the server's name
+  - No more clipped sidebar and inspector on narrow windows
+  - Closing and reopening the window keeps the torrent list, and clears the Dock badge while it's closed
+- Settings
+  - Servers are listed like mappings and edited in their own sheet, with address and port checks and a way to remove the saved password
+  - Asks before removing a server or mapping. Removing a server also deletes its password and its Spotlight entries
+  - A damaged server list is kept as a copy, and the app tells you where
+- Sheets
+  - Every sheet has the same title and buttons, and Cancel really cancels
+  - Editing labels on several torrents only adds or removes the labels you changed
+- Less work while idle and smoother sorting on large lists
+
+## 0.7.3
+
+11th November 2026
+
+- Choose which files a `.torrent` downloads when adding it, with per-file priority
+  - Filter the file list
+  - Bulk prio/download changes
+- Add URL support to Magnet's add tab.
+- Add some menu actions and keyboard shortcuts
+  - resume, pause, start/stop selected and all, remove, remove with data, copy magnet link, copy name, edit labels, set location, rename, find, inspector and sidebar toggles
+- Improve GeoIP DB handling, cutting down RAM usage by ~90 MB
 
 ## 0.7.2
 

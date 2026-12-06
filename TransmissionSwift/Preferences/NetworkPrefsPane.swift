@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 
@@ -12,47 +16,46 @@ struct NetworkPrefsPane: View {
         if store.isConnected {
             Form {
                 Section {
-                    LabeledContent("Peer listening port") {
-                        TextField("Port", value: intBinding(\.peerPort), format: .number.grouping(.never))
-                            .frame(width: 80)
-                    }
-                    Toggle("Pick random port on launch", isOn: boolBinding(\.peerPortRandomOnStart))
-                    Toggle("Enable UPnP/NAT-PMP port forwarding", isOn: boolBinding(\.portForwardingEnabled))
-                    LabeledContent("Port status") {
+                    NumberRow(
+                        title: .Preferences.networkPrefsPeerPortLabel, value: intBinding(\.peerPort),
+                        format: .number.grouping(.never))
+                    Toggle(.Preferences.networkPrefsRandomPortToggle, isOn: boolBinding(\.peerPortRandomOnStart))
+                    Toggle(.Preferences.networkPrefsPortForwardingToggle, isOn: boolBinding(\.portForwardingEnabled))
+                    LabeledContent(.Preferences.networkPrefsPortStatusLabel) {
                         portStatusRow
                     }
                 } header: {
-                    Text("Connections")
+                    Text(.Preferences.networkPrefsConnectionsSectionTitle)
                 } footer: {
-                    Text("Tests whether the listening port is reachable from the outside.")
+                    Text(.Preferences.networkPrefsConnectionsFooter)
                 }
 
                 Section {
-                    LabeledContent("Encryption") {
-                        Picker("", selection: encryptionBinding) {
-                            Text("Prefer encrypted").tag(EncryptionChoice.preferred)
-                            Text("Require encrypted").tag(EncryptionChoice.required)
-                            Text("Allow unencrypted").tag(EncryptionChoice.tolerated)
+                    LabeledContent(.Preferences.networkPrefsEncryptionLabel) {
+                        Picker(.Preferences.networkPrefsEncryptionLabel, selection: encryptionBinding) {
+                            Text(.Preferences.networkPrefsEncryptionPreferred).tag(EncryptionChoice.preferred)
+                            Text(.Preferences.networkPrefsEncryptionRequired).tag(EncryptionChoice.required)
+                            Text(.Preferences.networkPrefsEncryptionTolerated).tag(EncryptionChoice.tolerated)
                         }
                         .labelsHidden()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    Toggle("Enable blocklist", isOn: boolBinding(\.blocklistEnabled))
+                    Toggle(.Preferences.networkPrefsBlocklistToggle, isOn: boolBinding(\.blocklistEnabled))
                     if store.session.effectiveSessionSettings.blocklistEnabled {
-                        TextField("Blocklist URL", text: stringBinding(\.blocklistURL))
+                        TextField(.Preferences.networkPrefsBlocklistURLField, text: stringBinding(\.blocklistURL))
                             .font(.monospaced(.body)())
                     }
                 } header: {
-                    Text("Privacy")
+                    Text(.Preferences.networkPrefsPrivacySectionTitle)
                 }
 
                 Section {
-                    Toggle("Enable Peer Exchange (PEX)", isOn: boolBinding(\.pexEnabled))
-                    Toggle("Enable DHT", isOn: boolBinding(\.dhtEnabled))
-                    Toggle("Enable µTP", isOn: boolBinding(\.utpEnabled))
-                    Toggle("Enable Local Peer Discovery (LPD)", isOn: boolBinding(\.lpdEnabled))
+                    Toggle(.Preferences.networkPrefsProtocolPexToggle, isOn: boolBinding(\.pexEnabled))
+                    Toggle(.Preferences.networkPrefsProtocolDhtToggle, isOn: boolBinding(\.dhtEnabled))
+                    Toggle(.Preferences.networkPrefsProtocolUtpToggle, isOn: boolBinding(\.utpEnabled))
+                    Toggle(.Preferences.networkPrefsProtocolLpdToggle, isOn: boolBinding(\.lpdEnabled))
                 } header: {
-                    Text("Protocol")
+                    Text(.Preferences.networkPrefsProtocolSectionTitle)
                 }
             }
             .formStyle(.grouped)
@@ -65,19 +68,19 @@ struct NetworkPrefsPane: View {
         HStack {
             switch store.session.portIsOpen {
             case .some(true):
-                Label("Open", systemImage: "checkmark.circle.fill")
+                Label(.Preferences.networkPrefsPortStatusOpen, systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             case .some(false):
-                Label("Closed", systemImage: "xmark.circle.fill")
+                Label(.Preferences.networkPrefsPortStatusClosed, systemImage: "xmark.circle.fill")
                     .foregroundStyle(.red)
             case .none:
-                Text("Not tested")
+                Text(.Preferences.networkPrefsPortStatusNotTested)
                     .foregroundStyle(.secondary)
             }
             Button {
                 Task { await store.session.testPort() }
             } label: {
-                Label("Test", systemImage: "arrow.clockwise")
+                Label(.Preferences.networkPrefsPortStatusTestButton, systemImage: "arrow.clockwise")
                     .labelStyle(.titleAndIcon)
             }
             .controlSize(.small)
@@ -114,14 +117,18 @@ struct NetworkPrefsPane: View {
     }
 }
 
+#if DEBUG
 #Preview("Network — Connected") {
     NetworkPrefsPane()
         .environment(prefsPreviewStore)
         .frame(width: 480, height: 1000)
 }
+#endif
 
+#if DEBUG
 #Preview("Session — Not Connected") {
     NetworkPrefsPane()
         .environment(prefsDisconnectedPreviewStore)
         .frame(width: 480, height: 360)
 }
+#endif

@@ -18,7 +18,7 @@ If you are here to **change or debug an intent**, read
 | **Get Servers** (`GetServersIntent`) | shipped | — | `[ServerEntity]` |
 | **Get Torrents** (`GetTorrentsIntent`) | shipped | Server, Status (default All), Label, Tracker, Search (all optional, AND) | `[TorrentEntity]` |
 | **Add Torrent File** (`AddTorrentFileIntent`) | shipped | Torrent File (required), Server, Add Paused, Destination Folder, Labels, Priority (default Normal) | dialog |
-| **Add Magnet Link** (`AddMagnetLinkIntent`) | shipped | Magnet Link (required), Server, Add Paused, Destination Folder, Labels, Priority (default Normal) | dialog |
+| **Add Torrent Link** (`AddMagnetLinkIntent`) | shipped | Magnet Link or URL (required), Server, Add Paused, Destination Folder, Labels, Priority (default Normal) | dialog |
 | **Open Torrent** (`OpenTorrentIntent`) | shipped | Torrent (required) | deep-links the app to the torrent |
 | **Pause Torrents** (`PauseTorrentsIntent`) | shipped | Server, Torrents (empty = all) | dialog |
 | **Resume Torrents** (`ResumeTorrentsIntent`) | shipped | Server, Torrents (empty = all) | dialog |
@@ -66,7 +66,7 @@ torrent from `Get Torrents` instead of falling back to a picker.
 ## File map
 
 Everything App-Intents-specific lives under `TransmissionSwift/Intents/` in the
-**app target** (filesystem-synchronized group — adding a file needs no pbxproj
+**app target** (filesystem-synchronised group — adding a file needs no pbxproj
 edit).
 
 | File | Responsibility |
@@ -174,7 +174,8 @@ window until its next poll. That is fine for these actions.
 Every action takes the same optional parameter:
 
 ```swift
-@Parameter(title: "Server")
+@Parameter(
+    title: LocalizedStringResource("pauseTorrents.server.parameter", defaultValue: "Server", table: "Intents"))
 var server: ServerEntity?
 ```
 
@@ -223,28 +224,32 @@ var server: ServerEntity?
    import TransmissionCore
 
    struct PauseEverythingIntent: AppIntent {
-       static let title: LocalizedStringResource = "Pause All Torrents"
+       // Build-time metadata: a keyed literal, never a generated symbol.
+       static let title = LocalizedStringResource(
+           "pauseEverything.title", defaultValue: "Pause All Torrents", table: "Intents")
        static let openAppWhenRun = false
 
-       @Parameter(title: "Server")
+       @Parameter(
+           title: LocalizedStringResource("pauseEverything.server.parameter", defaultValue: "Server", table: "Intents"))
        var server: ServerEntity?
 
        func perform() async throws -> some IntentResult & ProvidesDialog {
-           guard let environment = AppEnvironment.current else {
-               throw IntentError(message: "TransmissionSwift isn't ready.")
-           }
+           let environment = try AppEnvironment.require()
            guard let profile = environment.resolve(server) else {
-               throw IntentError(message: "No Transmission servers are configured.")
+               throw IntentError(message: String(localized: .Intents.intentErrorNoServers))
            }
-           guard let service = environment.service(for: profile) else {
-               throw IntentError(message: "The server “\(profile.label)” has an invalid RPC address.")
-           }
-           let ids = try await service.torrents().map(\.id)
-           try await service.stop(ids)
-           return .result(dialog: "Paused \(ids.count) torrents on \(profile.label).")
+           let (_, mutations, targets) = try await environment.mutableTargets(server: server, torrents: [])
+           try await mutations.stop(targets.map(\.id))
+           // Resolve plurals before handing the text to App Intents.
+           let text = String(localized: .Intents.pauseEverythingResult(count: targets.count, server: profile.label))
+           return .result(dialog: IntentDialog(stringLiteral: text))
        }
    }
    ```
+
+   Add the metadata keys (`pauseEverything.title`, `…server.parameter`) and the
+   run-time ones (`pauseEverything.result`) to `Intents.xcstrings` first; see
+   `doc/localisation.md`.
 
 3. **Concurrency rule (easy to get wrong).** The app target defaults to
    `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`. Helpers you call from an intent's
@@ -346,12 +351,14 @@ covers `TransmissionServiceFactory`, `ServerProfileStore.readProfiles`, and the
 `TransmissionSwiftUITests/AppIntentsUITests.swift` boots the app on
 `--snapshot` and runs `GetServerStatsIntent` / `ServerEntityQuery` through the
 real App Intents stack (out-of-process, no mocks, no `@testable import`). The
-whole file is wrapped in `#if canImport(AppIntentsTesting)`, so it compiles out on
-toolchains without the framework (the framework ships only in the **macOS 27 SDK /
-Xcode 27**). Runtime availability is additionally guarded by
-`@available(macOS 27.0, *)`. A `macos-26` CI runner is fine — it just skips the
-file. (The framework's dylib is built for 26.4, so the UI test target links with a
-harmless "built for newer version" warning.)
+whole file is wrapped in `#if APP_INTENTS_UI_TESTS && canImport(AppIntentsTesting)`,
+so it is compiled out of the default test build everywhere: the main UI suite must
+never link `AppIntentsTesting`, or a mismatched Xcode/macOS pair stops every UI
+test from loading. `just test-appintents` (and the CI `app-intents` job) pass the
+define and first run `scripts/check_appintents_toolchain.swift`, which fails with a
+readable message when the framework can't load. The framework ships only in the
+**macOS 27 SDK / Xcode 27**; runtime availability is additionally guarded by
+`@available(macOS 27.0, *)`.
 
 ```bash
 just test-appintents <YOUR_TEAM_ID>     # sets the signing guard env var + DEVELOPMENT_TEAM
@@ -370,17 +377,17 @@ Build, install to `/Applications`, open Shortcuts, add the action, confirm the
 Server dropdown lists profiles with the active one preselected, and run it. This
 is the only way to verify the actual Shortcuts UX.
 
-### 4. CI lane (the `App Intents tests` step)
+### 4. CI lane (the `app-intents` job)
 
-`.github/workflows/ci.yml` runs the AppIntentsTesting lane in the `App Intents
-tests` step of the `build-app` job, on the `xcode-27` leg (macOS 27 image, arm64
-only). It **always runs on that leg** — no repository variable or manual opt-in.
-The release pipeline does not run it. It is enforced on main pushes; PRs run it
-too, and the whole `xcode-27` leg is `continue-on-error` on `pull_request` only
-because that image is a public preview.
+`.github/workflows/ci.yml` runs the AppIntentsTesting lane in its own `app-intents`
+job on the `xcode-27` runner (macOS 27 image, arm64 only). It is the only CI job
+that signs; `build-app` and `test-app` build ad-hoc. The job runs on pushes and on
+PRs from this repository only, because fork PRs get no secrets. It is enforced on
+main pushes and `continue-on-error` on PRs. The release pipeline does not run it.
 
-Everything below is required — App Intents reject an unsigned (ad-hoc) app with
-`Code=800`, so there is no signing-free shortcut:
+Everything below is required. App Intents reject an app without a team identity
+with `Code=800`, and only Apple-issued certificates carry one, so neither ad-hoc
+nor a self-signed certificate works:
 
 - **Runner:** `xcode-27` (the macOS 27 SDK is the only place `AppIntentsTesting`
   exists).
@@ -440,7 +447,7 @@ prefixed form in test code; only the shell/justfile sets the prefixed name.)
 | AppIntentsTesting: `AppIntentsServicesSecurityErrorDomain Code=800 "Your app does not have permission to perform this."` | Same root cause: no signing team. | Set `DEVELOPMENT_TEAM` on the Debug app + UI test targets (needs a `Mac Development` cert). |
 | AppIntentsTesting: `AppIntentsServicesMetadataErrorDomain … "<bundle id> is not present"` | The system resolved the bundle id to a copy without intent metadata (e.g. a stale `/Applications` app), or nothing registered yet. | Ensure the current build is the installed one; run it once; `lsregister -gc` to drop stale copies. |
 | Signing-gated test **silently skips** | Reading `TEST_RUNNER_<X>` instead of the stripped `<X>` in test code. | Read the stripped name; keep the prefix only in the shell/justfile. |
-| CI: `Unable to resolve module dependency: 'AppIntentsTesting'` | CI Xcode/SDK predates macOS 27 — the framework only exists in Xcode 27. | Keep the test file `#if canImport(AppIntentsTesting)`-guarded (compiles out), or bump the runner to a macOS 27 image if you want CI to compile it. |
+| CI: `Unable to resolve module dependency: 'AppIntentsTesting'` | CI Xcode/SDK predates macOS 27 — the framework only exists in Xcode 27. | Only build the file with the `APP_INTENTS_UI_TESTS` define (`just test-appintents`, the `app-intents` CI job) on a macOS 27 image. |
 | Intent appears in Shortcuts but does nothing / errors immediately | `AppEnvironment.current` is nil, no profiles, or `service(for:)` returned nil. | Check the thrown `IntentError` message; verify `register` runs in `App.init` and a profile exists. |
 | "main actor-isolated … cannot be called from outside of the actor" | Target default isolation is MainActor; a helper called from a `nonisolated` intent member isn't. | Mark the helper `nonisolated`. |
 
@@ -470,9 +477,8 @@ security find-identity -v -p codesigning                       # is there a usab
   single, current app (ideally in `/Applications`). DerivedData, temp, and trash
   copies all register under the same id and confuse resolution.
 - **`AppIntentsTesting` needs the macOS 27 SDK (Xcode 27)** and a UI Testing
-  bundle signed with the same team. The file is `#if canImport`-guarded, so older
-  toolchains (e.g. a `macos-26` CI runner) compile it out instead of failing. The
-  app itself still targets macOS 26.
+  bundle signed with the same team. The file only compiles with the
+  `APP_INTENTS_UI_TESTS` define, so default builds never touch it.
 - **Sandbox is fine.** Intents run in the app's sandbox:
   `com.apple.security.network.client` covers RPC; Keychain and the container
   `Application Support` are the same as in-app.
@@ -488,7 +494,7 @@ security find-identity -v -p codesigning                       # is there a usab
 
 ## Status / what's left
 
-Shipped: Get Servers/Torrents, Add Torrent File / Add Magnet Link, Open Torrent,
+Shipped: Get Servers/Torrents, Add Torrent File / Add Torrent Link, Open Torrent,
 Pause/Resume, Remove, Verify, Re-announce, Get Server Info, Get Torrent Stats,
 Set Turtle Mode, Set Server/Torrent Speed Limits, torrent deep links — plus the
 `AppEnvironment` spine, `ServerEntity`/`TorrentEntity`/`TorrentStatsEntity`,

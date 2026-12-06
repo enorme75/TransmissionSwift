@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import TransmissionCore
 
@@ -35,12 +39,13 @@ final class TorrentTableCellView: NSTableCellView {
     }
 
     func configure(content: TorrentCellContent) {
-        // AX guard: only touch the label when it actually changed.
-        if accessibilityLabel() != content.accessibilityLabel {
-            setAccessibilityLabel(content.accessibilityLabel)
-        }
+        // The content carries its own accessibility label, so equal content
+        // means the label is already right. Reading it back through
+        // `accessibilityLabel()` costs an AppKit accessibility lookup per cell
+        // per poll, which showed up in the hang stacks.
         guard content != self.content else { return }
         self.content = content
+        setAccessibilityLabel(content.accessibilityLabel)
         toolTip = content.toolTip
         render(content)
     }
@@ -63,6 +68,7 @@ final class TorrentTableCellView: NSTableCellView {
                 view.removeFromSuperview()
             }
             lastShape = content.shape
+            stack.alignment = .centerY
             var trailingDots: [NSView] = []
             switch content.shape {
             case .text:
@@ -116,6 +122,9 @@ final class TorrentTableCellView: NSTableCellView {
                 self.progressView = bar
                 self.secondaryLabel = percent
             case .twoPart:
+                // The unit is a smaller font; centring would float it mid-height
+                // beside the value, so the pair sits on a shared baseline.
+                stack.alignment = .firstBaseline
                 // Flexible spacer pushes the value+unit pair to the trailing edge.
                 let spacer = NSView()
                 spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 // MARK: - Inspector wire types
@@ -77,6 +81,8 @@ public struct WireTorrent: Codable, Sendable {
     public var errorString: String
     public var isFinished: Bool
     public var percentDone: Double
+    /// Verify progress, 0...1; only meaningful while `status` is checking.
+    public var recheckProgress: Double? = nil
     public var rateDownload: Int64
     public var rateUpload: Int64
     public var peersConnected: Int
@@ -141,6 +147,7 @@ public struct WireTorrent: Codable, Sendable {
         case errorString
         case isFinished
         case percentDone
+        case recheckProgress
         case rateDownload
         case rateUpload
         case peersConnected
@@ -227,7 +234,7 @@ extension TorrentGetResponse {
     public static let listFields: [String] = [
         "id", "name", "hashString", "totalSize",
         "status", "error", "errorString", "isFinished",
-        "percentDone", "rateDownload", "rateUpload",
+        "percentDone", "recheckProgress", "rateDownload", "rateUpload",
         "peersConnected", "peersSendingToUs", "peersGettingFromUs", "webseedsSendingToUs", "peersFrom",
         "eta", "uploadRatio",
         "downloadDir", "addedDate",
@@ -237,7 +244,7 @@ extension TorrentGetResponse {
         "doneDate", "startDate", "secondsDownloading", "secondsSeeding",
         "leftUntilDone", "sizeWhenDone",
         "downloadedEver", "uploadedEver", "activityDate",
-        "comment", "creator", "dateCreated", "isPrivate",
+        "isPrivate",
         "downloadLimit", "downloadLimited", "uploadLimit", "uploadLimited",
         "honorsSessionLimits",
         "seedRatioLimit", "seedRatioMode", "seedIdleLimit", "seedIdleMode",
@@ -245,11 +252,12 @@ extension TorrentGetResponse {
     ]
 
     /// Extra fields fetched for the inspector — only requested for the selected
-    /// torrent, not the full list.
+    /// torrent, not the full list. `trackerStats` is absent because it already
+    /// rides the list fields.
     public static let inspectorFields: [String] = [
         "files", "fileStats",
         "peers",
-        "trackerStats",
         "magnetLink",
+        "comment", "creator", "dateCreated",
     ]
 }

@@ -1,10 +1,14 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import TransmissionRPC
 
 /// Version of the snapshot envelope format. Bump on incompatible changes.
 public let snapshotFormatVersion = 1
 
-public enum SnapshotError: Error, LocalizedError, Sendable, Equatable {
+public enum SnapshotError: Error, Sendable, Equatable {
     /// The backing service can't capture snapshots (mock / snapshot-replay mode).
     case captureUnsupported
     /// The redacted output still contains something identifying. `details` lists
@@ -18,25 +22,6 @@ public enum SnapshotError: Error, LocalizedError, Sendable, Equatable {
     case torrentNotFound(Torrent.ID)
     /// A mutation was attempted against a read-only snapshot replay.
     case replayReadOnly
-
-    public var errorDescription: String? {
-        switch self {
-        case .captureUnsupported:
-            return "Snapshot capture requires a live server connection."
-        case .leakDetected(let details):
-            let list = details.prefix(5).joined(separator: "\n")
-            return "Snapshot refused: \(details.count) potential leak(s) detected.\(list.isEmpty ? "" : "\n" + list)"
-        case .malformed(let message):
-            return "Snapshot could not be built: \(message)"
-        case .unsupportedVersion(let version):
-            return
-                "Snapshot format version \(version) is not supported by this build (expected \(snapshotFormatVersion))."
-        case .torrentNotFound(let id):
-            return "Snapshot does not contain torrent \(id)."
-        case .replayReadOnly:
-            return "Snapshot replays are read-only; actions are disabled."
-        }
-    }
 }
 
 /// Provenance metadata embedded in every snapshot file.
@@ -80,7 +65,7 @@ public struct SnapshotFile: Codable, Sendable {
     /// Local tag→colour assignments captured alongside the state, so replay
     /// shows the same colours. Optional: files captured before colour support
     /// (or captures with no colour assignments) simply omit it. Only embedded
-    /// when the capture keeps real names — an anonymized capture fuzzes labels,
+    /// when the capture keeps real names — an anonymised capture fuzzes labels,
     /// so the colour keys would reference labels that no longer exist.
     public var tagColors: [String: TagColor]?
 
@@ -103,7 +88,7 @@ public struct SnapshotFile: Codable, Sendable {
     }
 }
 
-/// Per-capture anonymization toggles.
+/// Per-capture anonymisation toggles.
 ///
 /// Names are **kept by default** — a snapshot is only useful for talking about
 /// a specific torrent if you can still tell them apart. Everything genuinely
@@ -159,6 +144,16 @@ public struct SnapshotCaptureResult: Sendable, Equatable {
 /// Capture-scope slicing: which torrents a snapshot includes. Lives at the
 /// store level because filters/sort are UI state, not wire data.
 public enum SnapshotScope {
+    /// The ids to request from the daemon for a capture: the visible order when
+    /// filters are on, capped at `maxTorrents`. Nil means "every torrent" —
+    /// used when the capture does not respect filters and has no cap, because
+    /// the caller cannot know which ids the cap would keep without fetching.
+    public static func requestIDs(visibleOrder: [Torrent.ID]?, maxTorrents: Int?) -> [Torrent.ID]? {
+        guard let visibleOrder else { return nil }
+        guard let maxTorrents, maxTorrents > 0 else { return visibleOrder }
+        return Array(visibleOrder.prefix(maxTorrents))
+    }
+
     /// Filters `wires` down to the ids in `visibleOrder`, preserving that
     /// order (i.e. the torrents the user is currently looking at, in the
     /// current sort), then caps at `maxTorrents`. `nil` visibleOrder keeps
@@ -215,20 +210,5 @@ public struct SnapshotRedactionSummary: Codable, Sendable, Equatable {
         self.paths = paths
         self.freeTextFields = freeTextFields
         self.timestampsShifted = timestampsShifted
-    }
-
-    /// One-line summary for the capture-complete alert.
-    public var summaryText: String {
-        var parts: [String] = []
-        if trackerURLs > 0 { parts.append("\(trackerURLs) tracker URL\(trackerURLs == 1 ? "" : "s")") }
-        if passkeysStripped > 0 { parts.append("\(passkeysStripped) passkey\(passkeysStripped == 1 ? "" : "s")") }
-        if peerIPs > 0 { parts.append("\(peerIPs) peer IP\(peerIPs == 1 ? "" : "s")") }
-        if names > 0 { parts.append("\(names) name\(names == 1 ? "" : "s")") }
-        if hashes > 0 { parts.append("\(hashes) hash\(hashes == 1 ? "" : "es")") }
-        if paths > 0 { parts.append("\(paths) path\(paths == 1 ? "" : "s")") }
-        if freeTextFields > 0 { parts.append("\(freeTextFields) message\(freeTextFields == 1 ? "" : "s")") }
-        let joined = parts.isEmpty ? "nothing" : parts.joined(separator: ", ")
-        let timeNote = timestampsShifted ? " timestamps shifted" : ""
-        return "Redacted \(joined)\(timeNote)."
     }
 }

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppIntents
 import CoreSpotlight
 import Foundation
@@ -7,7 +11,8 @@ import TransmissionCore
 /// openable by URL. The `@Property` fields are what a shortcut can chain out of
 /// the list.
 struct TorrentEntity: AppEntity, URLRepresentableEntity, Identifiable, Hashable, Sendable {
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Torrent")
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: LocalizedStringResource("torrentEntity.typeName", defaultValue: "Torrent", table: "Intents"))
     static let defaultQuery = TorrentEntityQuery()
 
     /// The deep link the system opens the entity with, e.g.
@@ -26,29 +31,56 @@ struct TorrentEntity: AppEntity, URLRepresentableEntity, Identifiable, Hashable,
     /// The daemon's torrent id, the value the service actions take.
     let torrentID: Int
 
-    @Property(title: "Name") var name: String
-    @Property(title: "Status") var status: String
-    @Property(title: "Progress (%)") var progressPercent: Int
-    @Property(title: "Size") var size: Measurement<UnitInformationStorage>
-    @Property(title: "Download Speed (bytes/s)") var downloadSpeed: Int
-    @Property(title: "Upload Speed (bytes/s)") var uploadSpeed: Int
-    @Property(title: "Ratio") var ratio: Double
-    @Property(title: "Labels") var labels: String
-    @Property(title: "Tracker") var tracker: String
+    @Property(title: LocalizedStringResource("torrentEntity.name.property", defaultValue: "Name", table: "Intents"))
+    var name: String
+    @Property(title: LocalizedStringResource("torrentEntity.status.property", defaultValue: "Status", table: "Intents"))
+    var status: String
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.progress.property", defaultValue: "Progress (%)", table: "Intents")) var progressPercent: Int
+    @Property(title: LocalizedStringResource("torrentEntity.size.property", defaultValue: "Size", table: "Intents"))
+    var size: Measurement<UnitInformationStorage>
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.downloadSpeed.property", defaultValue: "Download Speed (bytes/s)", table: "Intents"))
+    var downloadSpeed: Int
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.uploadSpeed.property", defaultValue: "Upload Speed (bytes/s)", table: "Intents"))
+    var uploadSpeed: Int
+    @Property(title: LocalizedStringResource("torrentEntity.ratio.property", defaultValue: "Ratio", table: "Intents"))
+    var ratio: Double
+    @Property(title: LocalizedStringResource("torrentEntity.labels.property", defaultValue: "Labels", table: "Intents"))
+    var labels: String
+    @Property(
+        title: LocalizedStringResource("torrentEntity.tracker.property", defaultValue: "Tracker", table: "Intents"))
+    var tracker: String
     /// Whether this torrent enforces its own download/upload speed limits. The
     /// limit values below are always present, so this pair is what tells a
     /// shortcut whether they mean anything (0 is "no limit", not "unset").
-    @Property(title: "Download Limited") var downloadLimited: Bool
-    @Property(title: "Download Limit (KB/s)") var downloadLimitKBps: Int
-    @Property(title: "Upload Limited") var uploadLimited: Bool
-    @Property(title: "Upload Limit (KB/s)") var uploadLimitKBps: Int
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.downloadLimited.property", defaultValue: "Download Limited", table: "Intents"))
+    var downloadLimited: Bool
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.downloadLimit.property", defaultValue: "Download Limit", table: "Intents"))
+    var downloadLimit: Measurement<UnitInformationStorage>
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.uploadLimited.property", defaultValue: "Upload Limited", table: "Intents"))
+    var uploadLimited: Bool
+    @Property(
+        title: LocalizedStringResource(
+            "torrentEntity.uploadLimit.property", defaultValue: "Upload Limit", table: "Intents")) var uploadLimit:
+        Measurement<UnitInformationStorage>
 
     init(torrent: Torrent, serverID: String) {
         self.serverID = serverID
         self.torrentID = torrent.id
         self.id = "\(serverID)/\(torrent.id)"
         name = torrent.name
-        status = torrent.status.rawValue.capitalized
+        status = torrent.status.displayLabel
         progressPercent = Int((torrent.progress * 100).rounded())
         size = Measurement(value: Double(torrent.size), unit: .bytes)
         downloadSpeed = Int(torrent.downloadSpeed)
@@ -57,9 +89,9 @@ struct TorrentEntity: AppEntity, URLRepresentableEntity, Identifiable, Hashable,
         labels = torrent.labels.joined(separator: ", ")
         tracker = torrent.primaryTracker
         downloadLimited = torrent.options.downloadLimited
-        downloadLimitKBps = torrent.options.downloadLimitKBps
+        downloadLimit = Measurement(value: Double(torrent.options.downloadLimitKBps), unit: .kilobytes)
         uploadLimited = torrent.options.uploadLimited
-        uploadLimitKBps = torrent.options.uploadLimitKBps
+        uploadLimit = Measurement(value: Double(torrent.options.uploadLimitKBps), unit: .kilobytes)
     }
 
     /// Splits a `"<serverUUID>/<torrentID>"` identifier, or nil when it isn't one.
@@ -80,7 +112,7 @@ struct TorrentEntity: AppEntity, URLRepresentableEntity, Identifiable, Hashable,
     }
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)")
+        DisplayRepresentation(title: LocalizedStringResource(stringLiteral: name))
     }
 }
 
@@ -119,7 +151,7 @@ enum TorrentCatalog {
         do {
             return try await service.torrents()
         } catch {
-            throw IntentError(message: "Couldn't reach “\(profile.label)”.")
+            throw IntentError(message: String(localized: .Intents.intentErrorServerUnreachable(server: profile.label)))
         }
     }
 

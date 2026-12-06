@@ -1,37 +1,38 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Observation
 import TransmissionRPC
 
 /// Surfaced to the UI when a user-initiated action fails. Identifiable so it
-/// can drive SwiftUI `.alert(item:)` directly.
+/// can drive SwiftUI `.alert(item:)` directly. The app supplies the title and
+/// message.
 public enum ActionError: Error, Identifiable, Sendable {
+    /// An app-side failure with its message already localised.
     case failed(message: String)
+    /// Any other thrown error; the app renders its `localizedDescription`.
+    case underlying(any Error)
+    /// No daemon is connected.
+    case notConnected
+    /// The torrent left the list before the action ran.
+    case torrentNotInList
+    /// The connected server couldn't report whether its peer port is open.
+    case portStatusUnavailable
     /// The torrent was already present on the daemon. The associated value is
     /// the torrent's name, for use in the alert message.
     case torrentDuplicate(name: String)
 
-    public var id: String { localizedDescription }
-
-    public var localizedDescription: String {
-        switch self {
-        case .failed(let message): return message
-        case .torrentDuplicate(let name): return "\u{201C}\(name)\u{201D} is already in your list."
-        }
-    }
-
-    public var title: String {
-        switch self {
-        case .failed: return "Action Failed"
-        case .torrentDuplicate: return "Already in List"
-        }
-    }
+    public var id: String { String(describing: self) }
 
     /// Map any thrown error to the alert to show.
     public static func from(_ error: any Error) -> ActionError {
+        if let actionError = error as? ActionError { return actionError }
         if case .torrentDuplicate(let name) = error as? TransmissionError {
             return .torrentDuplicate(name: name)
         }
-        return .failed(message: error.localizedDescription)
+        return .underlying(error)
     }
 }
 
@@ -78,13 +79,25 @@ public final class TorrentStore {
 
     /// True when the backing service supports mutation actions.
     public private(set) var actionsEnabled: Bool = true
+    /// True while the poll loop is retrying a transient failure. The connection
+    /// stays `.connected` so stale data and session settings remain usable; this
+    /// flag drives the "reconnecting" indicator.
+    public private(set) var isReconnecting = false
 
     private var service: any TorrentReading
     private var streamTask: Task<Void, Never>?
     private var freeSpaceTask: Task<Void, Never>?
+    private var healthTask: Task<Void, Never>?
+    /// Bumped whenever a stream is replaced, so a cancelled task that is still
+    /// finishing a tick cannot write into the new session's state.
+    private var streamGeneration = 0
 
-    public init(service: any TorrentReading, inspectorDefaults: UserDefaults = .standard) {
-        let list = TorrentListModel()
+    public init(
+        service: any TorrentReading,
+        inspectorDefaults: UserDefaults = .standard,
+        tablePreferences: any TablePreferencesStoring = UserDefaultsTablePreferencesStore()
+    ) {
+        let list = TorrentListModel(preferences: tablePreferences)
         self.list = list
         let inspector = InspectorModel(list: list, defaults: inspectorDefaults)
         self.inspector = inspector
@@ -103,8 +116,7 @@ public final class TorrentStore {
     /// Suspend polling while the app is in the background. Cancels the stream
     /// and free-space tasks without changing the connection state.
     public func pausePolling() {
-        streamTask?.cancel()
-        freeSpaceTask?.cancel()
+        stopPolling()
     }
 
     /// Resume polling after returning to the foreground. Restarts the stream
@@ -122,8 +134,35 @@ public final class TorrentStore {
     /// Swap the backing service and restart the poll stream. Used when the
     /// active server profile changes at runtime (first-run or server switching).
     public func connect(service: any TorrentReading) {
+        stopPolling()
+        install(service)
+        connection = .connecting
+        startStream()
+    }
+
+    /// Stop polling and forget the current daemon. Used when no server profile
+    /// remains, so the app does not keep talking to a removed server.
+    public func disconnect(reason: String) {
+        stopPolling()
+        streamGeneration += 1
+        install(EmptyTorrentService())
+        connection = .disconnected(reason: reason)
+    }
+
+    private func stopPolling() {
         streamTask?.cancel()
         freeSpaceTask?.cancel()
+        stopHealth()
+    }
+
+    private func stopHealth() {
+        healthTask?.cancel()
+        healthTask = nil
+        isReconnecting = false
+    }
+
+    /// Point every sub-model at a new daemon and drop the previous one's state.
+    private func install(_ service: any TorrentReading) {
         self.service = service
         let mutations = service.mutations
         actionsEnabled = mutations != nil
@@ -131,33 +170,66 @@ public final class TorrentStore {
         session.reset()
         actions.connect(mutations: mutations)
         inspector.connect(reading: service)
-        connection = .connecting
+        resetPerServerState()
         list.setDownloadDirectory(nil)
         list.setTorrents([])
         // Sidebar filters are per-server state — a tracker/folder/label filter
         // from server A would otherwise show "0 torrents" against server B's
         // (different) tracker set until the user re-picks one.
         list.resetFilters()
-        startStream()
+    }
+
+    /// UI state scoped to one daemon. Torrent ids are only unique per server,
+    /// so a selection, search, or staged dialog must not survive into another
+    /// daemon. Reconnect (`resumePolling`) deliberately keeps them; this runs
+    /// on a real session boundary only.
+    private func resetPerServerState() {
+        list.selectedTorrentIDs.removeAll()
+        list.searchQuery = ""
+        actions.pendingRemoval = nil
+        ui.editLabelsTargetIDs = []
+        ui.showEditLabels = false
+        ui.setLocationTargetIDs = []
+        ui.showSetLocation = false
+        ui.renameTorrentTargetID = nil
+        ui.showRenameTorrent = false
+        lastActionError = nil
     }
 
     private func startStream() {
         // Capture the service now so a cancelled task can't accidentally call
         // methods on whatever service connect() installs while it's running.
+        streamGeneration += 1
+        stopHealth()
+        let generation = streamGeneration
         let capturedService = service
         streamTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
+            // Subscribe before the poll loop starts so the first failure is not
+            // lost. Services without the capability simply have no indicator.
+            if let reporter = capturedService as? any PollHealthReporting {
+                let health = await reporter.pollHealth()
+                guard !Task.isCancelled else { return }
+                self.healthTask = Task { @MainActor [weak self] in
+                    for await state in health {
+                        guard let self, generation == self.streamGeneration else { return }
+                        self.isReconnecting = state == .failing
+                    }
+                }
+            }
             let stream = await capturedService.torrentsStream()
             guard !Task.isCancelled else { return }
             // freeSpace() also warms the session cache in RPCTorrentService;
             // `session.load` runs it first, so the cache-backed reads after it
             // see warm values.
             await self.session.load(from: capturedService)
+            guard generation == self.streamGeneration, !Task.isCancelled else { return }
             self.list.setDownloadDirectory(await capturedService.downloadDirectory())
-            guard !Task.isCancelled else { return }
+            guard generation == self.streamGeneration, !Task.isCancelled else { return }
             self.startFreeSpacePoll()
             do {
                 for try await snapshot in stream {
+                    guard generation == self.streamGeneration else { return }
                     self.list.setTorrents(snapshot)
                     // The list snapshot carries no files/peers; the inspector
                     // fetches its own detail on the same cadence. Fire-and-forget
@@ -169,7 +241,8 @@ public final class TorrentStore {
                     }
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, generation == self.streamGeneration else { return }
+                self.stopHealth()
                 self.connection = .disconnected(reason: error.localizedDescription)
             }
         }
@@ -177,6 +250,7 @@ public final class TorrentStore {
 
     private func startFreeSpacePoll() {
         freeSpaceTask?.cancel()
+        let generation = streamGeneration
         let capturedService = service
         freeSpaceTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -184,7 +258,7 @@ public final class TorrentStore {
                 let v = UserDefaults.standard.double(forKey: PreferenceKeys.freeSpaceIntervalSeconds)
                 let interval = v > 0 ? v : PollingIntervals.defaultFreeSpace
                 try? await Task.sleep(for: .seconds(interval))
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, generation == self.streamGeneration else { break }
                 await self.session.poll(from: capturedService)
             }
         }
@@ -192,43 +266,44 @@ public final class TorrentStore {
 
     // MARK: - Sheet entry points
 
-    public func openAddSheet(magnetMode: Bool = false, prefilledURL: URL? = nil) {
-        ui.addTorrentStartInMagnetMode = magnetMode
+    public func openAddSheet(mode: AddTorrentInputMode = .file, prefilledURL: URL? = nil) {
+        ui.addTorrentStartMode = mode
         ui.addTorrentPrefilledURL = prefilledURL
         ui.showAddTorrent = true
     }
 
     /// Entry point for adds that already carry a payload (dropped file, magnet
-    /// link, "Open With"). Honours the "Show dialog before adding" app pref:
-    /// with the dialog on (the default) the sheet opens prefilled; with it off
-    /// the torrent is added immediately with the sheet's defaults (daemon's
-    /// default folder, no labels, normal priority, start on). `showDialog`
-    /// defaults to the app pref so tests can inject it directly.
+    /// link, torrent URL, "Open With"). Honours the "Show dialog before adding"
+    /// app pref: with the dialog on (the default) the sheet opens prefilled;
+    /// with it off the torrent is added immediately with the sheet's defaults
+    /// (daemon's default folder, no labels, normal priority, start on).
+    /// `showDialog` defaults to the app pref so tests can inject it directly.
     public func addFromExternalURL(
         _ url: URL, showDialog: Bool = UserDefaults.standard.bool(forKey: PreferenceKeys.showAddDialogBeforeAdding)
     ) {
         guard actionsEnabled else { return }
-        let isMagnet = url.scheme == "magnet"
-        guard isMagnet || url.isFileURL else { return }
+        let mode: AddTorrentInputMode
+        switch url.scheme?.lowercased() {
+        case "magnet", "http", "https": mode = .link
+        default:
+            guard url.isFileURL else { return }
+            mode = .file
+        }
         guard showDialog else {
             let deleteAfterAdding = UserDefaults.standard.bool(
                 forKey: PreferenceKeys.deleteTorrentFileAfterAdding)
             Task {
-                if isMagnet {
-                    await actions.add(
-                        fileURL: nil, magnetURL: url.absoluteString, destination: "",
-                        labels: [], priority: .normal, startWhenAdded: true,
-                        deleteFileAfterAdding: deleteAfterAdding)
-                } else {
-                    await actions.add(
-                        fileURL: url, magnetURL: nil, destination: "",
-                        labels: [], priority: .normal, startWhenAdded: true,
-                        deleteFileAfterAdding: deleteAfterAdding)
+                await actions.reportingFailure {
+                    try await actions.add(
+                        fileURL: mode == .file ? url : nil,
+                        linkURL: mode == .file ? nil : url.absoluteString,
+                        destination: "", labels: [], priority: .normal,
+                        startWhenAdded: true, deleteFileAfterAdding: deleteAfterAdding)
                 }
             }
             return
         }
-        openAddSheet(magnetMode: isMagnet, prefilledURL: url)
+        openAddSheet(mode: mode, prefilledURL: url)
     }
 
     public func openEditLabels(for ids: [Torrent.ID]) {
@@ -261,20 +336,22 @@ public final class TorrentStore {
         return (try? await service.inspectorData(for: torrent.id)) ?? torrent
     }
 
-    /// Capture an anonymized snapshot of the current daemon state and write it
+    /// Capture an anonymised snapshot of the current daemon state and write it
     /// to `url`. Runs the full pipeline: raw capture → scope (current filters
     /// + torrent limit) → deterministic redaction → leak check → write.
     /// Returns what was redacted and how many torrents made it in, for the
     /// capture-complete alert. `tagColors` (the local tag→colour assignments)
     /// is embedded so replay shows the same colours; it's dropped when the
-    /// capture anonymizes names, since fuzzed labels wouldn't match them.
+    /// capture anonymises names, since fuzzed labels wouldn't match them.
     public func captureSnapshot(
         to url: URL,
         options: SnapshotRedactionOptions = SnapshotRedactionOptions(),
         tagColors: [String: TagColor] = [:]
     ) async throws -> SnapshotCaptureResult {
-        let raw = try await service.captureRawSnapshot()
         let visibleOrder = options.respectFilters ? list.visibleTorrents.map(\.id) : nil
+        let requestedIDs = SnapshotScope.requestIDs(
+            visibleOrder: visibleOrder, maxTorrents: options.maxTorrents)
+        let raw = try await service.captureRawSnapshot(ids: requestedIDs)
         let scoped = SnapshotScope.apply(
             to: raw.torrents, visibleOrder: visibleOrder, maxTorrents: options.maxTorrents
         )
@@ -306,8 +383,7 @@ public final class TorrentStore {
     /// keychain access. Called before the blocking macOS keychain dialog so
     /// the existing mock stream can't race back and overwrite the state.
     public func beginKeychainWait() {
-        streamTask?.cancel()
-        freeSpaceTask?.cancel()
+        stopPolling()
         connection = .awaitingKeychain
         list.setTorrents([])
         session.reset()

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import TransmissionRPC
 
@@ -65,11 +69,12 @@ public protocol TorrentReading: Sendable {
     /// data into the main list (which gets wiped every poll).
     func inspectorData(for id: Torrent.ID) async throws -> Torrent
 
-    /// Fetch the full daemon state (session + every torrent with list and
-    /// inspector fields) as an unredacted wire-shaped snapshot. Only
+    /// Fetch the daemon state (session + torrents with list and inspector
+    /// fields) as an unredacted wire-shaped snapshot. `ids` scopes the fetch to
+    /// the torrents the capture will keep; `nil` means every torrent. Only
     /// `RPCTorrentService` implements this; mock / replay services rely on the
     /// default, which throws `SnapshotError.captureUnsupported`.
-    func captureRawSnapshot() async throws -> SnapshotFile
+    func captureRawSnapshot(ids: [Torrent.ID]?) async throws -> SnapshotFile
 }
 
 extension TorrentReading {
@@ -86,7 +91,7 @@ extension TorrentReading {
     /// instead of a repeated `self as? any TorrentMutating` at every action site.
     public var mutations: (any TorrentMutating)? { self as? any TorrentMutating }
 
-    public func captureRawSnapshot() async throws -> SnapshotFile {
+    public func captureRawSnapshot(ids: [Torrent.ID]?) async throws -> SnapshotFile {
         throw SnapshotError.captureUnsupported
     }
 }
@@ -101,7 +106,7 @@ public protocol TorrentMutating: Sendable {
     func remove(_ ids: [Torrent.ID], deleteLocalData: Bool) async throws
     func verify(_ ids: [Torrent.ID]) async throws
 
-    /// Re-announce the given torrents to their trackers. Maps to RPC
+    /// Reannounce the given torrents to their trackers. Maps to RPC
     /// `torrent-reannounce` ("ask tracker for more peers").
     func reannounce(_ ids: [Torrent.ID]) async throws
 
@@ -158,15 +163,19 @@ public protocol TorrentMutating: Sendable {
     /// Applies a partial `session-set` write.
     func applySessionSettings(_ patch: SessionSettingsPatch) async throws
 
-    /// Add a new torrent. Exactly one of `fileURL` / `magnetURL` should be
-    /// non-nil. Maps to `torrent-add`.
+    /// Add a new torrent. Exactly one of `fileURL` / `linkURL` should be
+    /// non-nil. `linkURL` is a magnet link or an http(s) URL the daemon fetches
+    /// itself. Maps to `torrent-add`. `files` carries the add-time per-file
+    /// selection in `info.files` order; empty means every file is wanted at
+    /// normal priority.
     func add(
         fileURL: URL?,
-        magnetURL: String?,
+        linkURL: String?,
         destination: String,
         labels: [String],
         priority: TorrentPriority,
-        startWhenAdded: Bool
+        startWhenAdded: Bool,
+        files: [TorrentAddFile]
     ) async throws
 }
 
@@ -175,3 +184,30 @@ public protocol TorrentMutating: Sendable {
 /// conform; `SnapshotTorrentService` is read-only and conforms only to
 /// `TorrentReading`.
 public protocol TorrentService: TorrentReading, TorrentMutating {}
+
+/// A client-side `torrent-add` failure that did not come from the daemon.
+public enum TorrentAddError: Error, Equatable, Sendable {
+    /// The chosen `.torrent` file is larger than `TorrentMetainfoReader.maximumSize`.
+    case fileTooLarge
+    /// There is no connected daemon to send the add to.
+    case notConnected
+}
+
+/// A service-level failure that isn't a transport error. Like every package
+/// error it carries no copy; the app supplies the message.
+public enum TorrentServiceError: Error, Equatable, Sendable {
+    /// A daemon feature this service needs to gate on the RPC version.
+    public enum Feature: Sendable {
+        case labels
+        case trackerEditing
+    }
+
+    /// No daemon is connected.
+    case notConnected
+    /// `session-get` failed, so support for `feature` couldn't be checked.
+    case featureSupportUnknown(Feature)
+    /// The daemon's RPC version is too old for `feature`.
+    case featureUnsupported(Feature, rpcVersion: Int)
+    /// The daemon returned no torrent for the requested id.
+    case torrentNotFound(Torrent.ID)
+}

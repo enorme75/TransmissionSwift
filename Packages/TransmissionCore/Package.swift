@@ -1,4 +1,9 @@
 // swift-tools-version: 6.2
+
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import PackageDescription
 
 // Mirrors the app target's Swift 6 + "Approachable Concurrency" settings so code
@@ -21,7 +26,8 @@ let package = Package(
         .library(name: "TransmissionTestSupport", targets: ["TransmissionTestSupport"]),
     ],
     dependencies: [
-        .package(path: "../TransmissionRPC")
+        .package(path: "../TransmissionRPC"),
+        .package(path: "../TorrentMetainfo"),
     ],
     targets: [
         // libz, to gunzip DB-IP's compressed GeoIP dump. A system library, not a
@@ -29,7 +35,7 @@ let package = Package(
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
         .target(
             name: "TransmissionCore",
-            dependencies: ["TransmissionRPC", "CZlib"],
+            dependencies: ["TransmissionRPC", "TorrentMetainfo", "CZlib"],
             swiftSettings: swiftSettings
         ),
         .target(

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import SwiftUI
 import TransmissionCore
@@ -21,7 +25,8 @@ struct TagsInputField: View {
     @FocusState private var fieldFocused: Bool
 
     private var availableSuggestions: [String] {
-        suggestions.filter { !tags.contains($0) }.sorted()
+        suggestions.filter { !tags.contains($0) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private var draftIsEmpty: Bool {
@@ -74,9 +79,9 @@ struct TagsInputField: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(draftIsEmpty)
-                .accessibilityLabel("Add tag")
+                .accessibilityLabel(.Components.tagsInputAddLabel)
 
-                TextField("Add tag…", text: $draft)
+                TextField(.Components.tagsInputAddPlaceholder, text: $draft)
                     .textFieldStyle(.plain)
                     .focused($fieldFocused)
                     .onSubmit(commit)
@@ -106,7 +111,7 @@ struct TagsInputField: View {
         let rows = displayedSuggestions
         let list = VStack(alignment: .leading, spacing: 0) {
             if draftIsEmpty {
-                Text("Existing tags — type to filter")
+                Text(.Components.tagsInputSuggestionsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
@@ -209,7 +214,7 @@ private struct TagChip: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(color?.pillForeground ?? .secondary)
-            .accessibilityLabel("Remove tag \(tag)")
+            .accessibilityLabel(.Components.tagsInputRemoveLabel(name: tag))
         }
         .font(.callout)
         .padding(.leading, 8)

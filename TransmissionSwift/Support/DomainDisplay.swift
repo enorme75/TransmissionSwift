@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import SwiftUI
 import TransmissionCore
@@ -5,15 +9,15 @@ import TransmissionCore
 /// Display-side extensions on the domain types. Kept in the app target so the
 /// core stays presentation-free.
 extension TorrentStatus {
-    var displayLabel: String {
+    nonisolated var displayLabel: String {
         switch self {
-        case .downloading: return "Downloading"
-        case .seeding: return "Seeding"
-        case .paused: return "Paused"
-        case .checking: return "Checking"
-        case .queued: return "Queued"
-        case .error: return "Error"
-        case .completed: return "Completed"
+        case .downloading: return String(localized: .Support.torrentStatusDownloading)
+        case .seeding: return String(localized: .Support.torrentStatusSeeding)
+        case .paused: return String(localized: .Support.torrentStatusPaused)
+        case .checking: return String(localized: .Support.torrentStatusChecking)
+        case .queued: return String(localized: .Support.torrentStatusQueued)
+        case .error: return String(localized: .Support.torrentStatusError)
+        case .completed: return String(localized: .Support.torrentStatusCompleted)
         }
     }
 
@@ -35,12 +39,26 @@ extension TorrentStatus {
     }
 }
 
+extension Torrent {
+    /// Progress-bar tint. A verify shows in the checking colour even when an
+    /// error owns the status, since the bar then shows the verify's progress.
+    /// A torrent waiting in the verify queue isn't being hashed yet, so it
+    /// gets the idle grey.
+    var progressNSColor: NSColor {
+        switch activity {
+        case .verifying: return TorrentStatus.checking.nsDisplayColor
+        case .verifyQueued: return TorrentStatus.queued.nsDisplayColor
+        default: return status.nsDisplayColor
+        }
+    }
+}
+
 extension TorrentPriority {
     var displayLabel: String {
         switch self {
-        case .low: return "Low"
-        case .normal: return "Normal"
-        case .high: return "High"
+        case .low: return String(localized: .Support.torrentPriorityLow)
+        case .normal: return String(localized: .Support.torrentPriorityNormal)
+        case .high: return String(localized: .Support.torrentPriorityHigh)
         }
     }
 
@@ -87,12 +105,50 @@ extension TorrentFile {
     }
 }
 
+extension TorrentError {
+    /// The daemon's own wording where it gave one; it isn't translated.
+    nonisolated var displayMessage: String {
+        switch self {
+        case .daemon(let code, let message):
+            message.isEmpty ? String(localized: .Support.torrentErrorDaemonCode(code: code)) : message
+        case .allTrackersFailed(let reasons) where reasons.isEmpty:
+            String(localized: .Support.torrentErrorAllTrackersFailed)
+        case .allTrackersFailed(let reasons):
+            String(
+                localized: .Support.torrentErrorAllTrackersFailedReasons(
+                    reasons: ListFormatter.localizedString(byJoining: reasons)))
+        }
+    }
+}
+
+extension TrackerAnnounceStatus {
+    /// Empty when only the tracker list was fetched, without stats.
+    nonisolated var displayMessage: String {
+        switch self {
+        case .failed(let reason):
+            reason.isEmpty ? String(localized: .Support.announceStatusFailed) : reason
+        case .working(let lastAnnounce?):
+            String(
+                localized: .Support.announceStatusAnnounced(
+                    time: lastAnnounce.formatted(.relative(presentation: .named))))
+        case .working(nil):
+            String(localized: .Support.announceStatusWorking)
+        case .waiting:
+            String(localized: .Support.announceStatusWaiting)
+        case .notYetAnnounced:
+            String(localized: .Support.announceStatusNotYetAnnounced)
+        case .unknown:
+            ""
+        }
+    }
+}
+
 extension TrackerState {
     var displayLabel: String {
         switch self {
-        case .working: return "Working"
-        case .idle: return "Idle"
-        case .error: return "Error"
+        case .working: return String(localized: .Support.trackerStateWorking)
+        case .idle: return String(localized: .Support.trackerStateIdle)
+        case .error: return String(localized: .Support.trackerStateError)
         }
     }
 
@@ -108,11 +164,10 @@ extension TrackerState {
 extension InspectorTab {
     var displayLabel: String {
         switch self {
-        case .general: return "General"
-        case .files: return "Files"
-        case .peers: return "Peers"
-        case .trackers: return "Trackers"
-        case .options: return "Options"
+        case .general: return String(localized: .Support.inspectorTabGeneral)
+        case .files: return String(localized: .Support.inspectorTabFiles)
+        case .peers: return String(localized: .Support.inspectorTabPeers)
+        case .trackers: return String(localized: .Support.inspectorTabTrackers)
         }
     }
     var systemImage: String {
@@ -121,7 +176,21 @@ extension InspectorTab {
         case .files: return "folder"
         case .peers: return "person.2"
         case .trackers: return "antenna.radiowaves.left.and.right"
-        case .options: return "slider.horizontal.3"
+        }
+    }
+}
+
+extension TagColor {
+    /// Matches Finder's default tag labels.
+    var displayName: String {
+        switch self {
+        case .red: String(localized: .Support.tagColorRed)
+        case .orange: String(localized: .Support.tagColorOrange)
+        case .yellow: String(localized: .Support.tagColorYellow)
+        case .green: String(localized: .Support.tagColorGreen)
+        case .blue: String(localized: .Support.tagColorBlue)
+        case .purple: String(localized: .Support.tagColorPurple)
+        case .gray: String(localized: .Support.tagColorGrey)
         }
     }
 }
@@ -129,14 +198,14 @@ extension InspectorTab {
 extension TorrentStatusFilter {
     var displayLabel: String {
         switch self {
-        case .all: return "All Torrents"
-        case .downloading: return "Downloading"
-        case .seeding: return "Seeding"
-        case .active: return "Active"
-        case .paused: return "Paused"
-        case .checking: return "Checking"
-        case .queued: return "Queued"
-        case .error: return "Error"
+        case .all: return String(localized: .Support.statusFilterAll)
+        case .downloading: return String(localized: .Support.statusFilterDownloading)
+        case .seeding: return String(localized: .Support.statusFilterSeeding)
+        case .active: return String(localized: .Support.statusFilterActive)
+        case .paused: return String(localized: .Support.statusFilterPaused)
+        case .checking: return String(localized: .Support.statusFilterChecking)
+        case .queued: return String(localized: .Support.statusFilterQueued)
+        case .error: return String(localized: .Support.statusFilterError)
         }
     }
 
@@ -158,19 +227,21 @@ extension TorrentStatusFilter {
 /// "🇳🇱". Returns nil unless the code is exactly two A–Z letters; macOS
 /// renders the pair as the flag glyph.
 nonisolated func countryFlagEmoji(for code: String) -> String? {
-    let letters = code.uppercased().unicodeScalars.filter { (65...90).contains($0.value) }
-    guard letters.count == 2 else { return nil }
-    let scalars = letters.compactMap { Unicode.Scalar(0x1F1E6 + $0.value - 0x41) }
+    let upper = Array(code.uppercased().unicodeScalars)
+    guard code.unicodeScalars.count == 2, upper.count == 2,
+        upper.allSatisfy({ (65...90).contains($0.value) })
+    else { return nil }
+    let scalars = upper.compactMap { Unicode.Scalar(0x1F1E6 + $0.value - 0x41) }
     return String(scalars.map(Character.init))
 }
 
 extension GeoIPRefreshFrequency {
     var displayLabel: String {
         switch self {
-        case .onStartup: return "On startup"
-        case .daily: return "Daily"
-        case .weekly: return "Weekly"
-        case .monthly: return "Monthly"
+        case .onStartup: return String(localized: .Support.geoIPRefreshOnStartup)
+        case .daily: return String(localized: .Support.geoIPRefreshDaily)
+        case .weekly: return String(localized: .Support.geoIPRefreshWeekly)
+        case .monthly: return String(localized: .Support.geoIPRefreshMonthly)
         }
     }
 }

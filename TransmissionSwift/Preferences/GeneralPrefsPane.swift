@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 
@@ -25,46 +29,55 @@ struct GeneralPrefsPane: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Show dialog before adding a torrent", isOn: $showAddDialog)
-                Toggle("Delete .torrent file after adding by default", isOn: $deleteTorrentFileAfterAdding)
+                Toggle(.Preferences.generalPrefsShowAddDialogToggle, isOn: $showAddDialog)
+                Toggle(.Preferences.generalPrefsDeleteTorrentFileToggle, isOn: $deleteTorrentFileAfterAdding)
             } header: {
-                Text("Downloads")
+                Text(.Preferences.generalPrefsDownloadsSectionTitle)
             } footer: {
                 Text(
-                    "The Add Torrent dialog starts with this option checked; you can turn it off for a single add. Adds that skip the dialog — drag & drop and “Open With” — follow this default directly. Magnet links have no file to delete."
+                    .Preferences.generalPrefsDownloadsFooter
                 )
             }
             Section {
                 secondsRow(
-                    "Refresh interval", value: $pollingInterval,
-                    help: "How often the whole list refreshes, \(rangeText(PollingIntervals.refresh))")
-                secondsRow(
-                    "Incremental refresh interval", value: $incrementalPollingInterval,
+                    .Preferences.generalPrefsRefreshFullListLabel, value: $pollingInterval,
+                    description: .Preferences.generalPrefsRefreshFullListCaption,
                     help:
-                        "How often changed torrents refresh, \(rangeText(PollingIntervals.incremental)) and never above the refresh interval"
+                        .Preferences.generalPrefsRefreshFullListHelp(
+                            minimum: Int(PollingIntervals.refresh.lowerBound),
+                            maximum: Int(PollingIntervals.refresh.upperBound))
                 )
                 secondsRow(
-                    "Free space interval", value: $freeSpaceInterval,
-                    help: "How often free disk space is re-read, \(rangeText(PollingIntervals.freeSpace))")
-            } header: {
-                Text("Connection")
-            } footer: {
-                Text(
-                    "The full list refreshes every “Refresh interval” seconds. Changed torrents, and the inspector, refresh at the incremental interval in between, which is capped at 45 seconds and at the refresh interval. Values are whole seconds."
+                    .Preferences.generalPrefsRefreshIncrementalLabel, value: $incrementalPollingInterval,
+                    description: .Preferences.generalPrefsRefreshIncrementalCaption,
+                    help:
+                        .Preferences.generalPrefsRefreshIncrementalHelp(
+                            minimum: Int(PollingIntervals.incremental.lowerBound),
+                            maximum: Int(PollingIntervals.incremental.upperBound))
                 )
+                secondsRow(
+                    .Preferences.generalPrefsRefreshFreeSpaceLabel, value: $freeSpaceInterval,
+                    description: .Preferences.generalPrefsRefreshFreeSpaceCaption,
+                    help:
+                        .Preferences.generalPrefsRefreshFreeSpaceHelp(
+                            minimum: Int(PollingIntervals.freeSpace.lowerBound),
+                            maximum: Int(PollingIntervals.freeSpace.upperBound))
+                )
+            } header: {
+                Text(.Preferences.generalPrefsRefreshSectionTitle)
             }
-            Section("Sidebar") {
-                Toggle("Fetch tracker favicons", isOn: $fetchFavicons)
+            Section(.Preferences.generalPrefsSidebarSectionTitle) {
+                Toggle(.Preferences.generalPrefsSidebarFaviconsToggle, isOn: $fetchFavicons)
                     .onChange(of: fetchFavicons) { _, newValue in
                         favicons.setEnabled(newValue)
                     }
             }
             Section {
-                Toggle("Show country flags for peers", isOn: $showPeerFlags)
+                Toggle(.Preferences.generalPrefsPeersFlagsToggle, isOn: $showPeerFlags)
                     .onChange(of: showPeerFlags) { _, newValue in
                         geoip.setEnabled(newValue)
                     }
-                Picker("Check for updates", selection: $geoIPRefresh) {
+                Picker(.Preferences.generalPrefsPeersGeoIPUpdatesPicker, selection: $geoIPRefresh) {
                     ForEach(GeoIPRefreshFrequency.allCases, id: \.self) { frequency in
                         Text(frequency.displayLabel).tag(frequency)
                     }
@@ -74,34 +87,34 @@ struct GeneralPrefsPane: View {
                 }
                 .disabled(!showPeerFlags)
             } header: {
-                Text("Peers")
+                Text(.Preferences.generalPrefsPeersSectionTitle)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(
-                        "Downloads a public IP-to-country database (about 4.5 MB). DB-IP releases it monthly, so daily or weekly checks usually just confirm it's current. Peer IP addresses never leave your Mac."
+                        .Preferences.generalPrefsPeersFooter
                     )
-                    Link("IP Geolocation by DB-IP", destination: URL(string: "https://db-ip.com")!)
+                    Link(.Preferences.generalPrefsPeersDbipLink, destination: URL(string: "https://db-ip.com")!)
                 }
                 .font(.caption)
             }
-            Section("Application") {
-                Toggle("Badge app icon with active count", isOn: $badgeAppIcon)
-                Toggle("Start minimized", isOn: $startMinimized)
-                Toggle("Confirm before removing", isOn: $confirmRemove)
+            Section(.Preferences.generalPrefsApplicationSectionTitle) {
+                Toggle(.Preferences.generalPrefsApplicationBadgeToggle, isOn: $badgeAppIcon)
+                Toggle(.Preferences.generalPrefsApplicationStartMinimisedToggle, isOn: $startMinimized)
+                Toggle(.Preferences.generalPrefsApplicationConfirmRemoveToggle, isOn: $confirmRemove)
             }
-            Section("Links on status bar") {
-                Toggle("Show donate button", isOn: $showDonateButton)
-                Toggle("Show bug report button", isOn: $showBugReportButton)
+            Section(.Preferences.generalPrefsStatusBarSectionTitle) {
+                Toggle(.Preferences.generalPrefsStatusBarDonateToggle, isOn: $showDonateButton)
+                Toggle(.Preferences.generalPrefsStatusBarBugReportToggle, isOn: $showBugReportButton)
             }
             Section {
-                Toggle("Send anonymous crash reports", isOn: $sendCrashReports)
+                Toggle(.Preferences.generalPrefsDiagnosticsCrashReportsToggle, isOn: $sendCrashReports)
                     .onChange(of: sendCrashReports) { _, newValue in
                         CrashReporting.setConsent(enabled: newValue)
                     }
             } header: {
-                Text("Diagnostics")
+                Text(.Preferences.generalPrefsDiagnosticsSectionTitle)
             } footer: {
-                Text("Crash reports help fix bugs. \(CrashReporting.privacySummary) Off by default.")
+                Text(.Preferences.generalPrefsDiagnosticsFooter(privacySummary: CrashReporting.privacySummary))
             }
         }
         .formStyle(.grouped)
@@ -140,35 +153,23 @@ struct GeneralPrefsPane: View {
         }
     }
 
-    /// A whole-seconds field with a fixed unit slot, so every interval row has
-    /// the same geometry and the numbers line up with each other and with the
-    /// switches in the sections above. Laid out by hand because a
-    /// `LabeledContent` sizes its content column instead of reaching the row's
-    /// trailing edge, which left the fields short of the switches.
-    private func secondsRow(_ title: String, value: Binding<Double>, help: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title)
-            Spacer(minLength: 24)
-            TextField("", value: value, format: .number.precision(.fractionLength(0)))
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 60)
-                .accessibilityLabel(title)
-            Text(value.wrappedValue == 1 ? "second" : "seconds")
-                .foregroundStyle(.secondary)
-                .frame(width: 56, alignment: .leading)
-        }
+    private func secondsRow(
+        _ title: LocalizedStringResource, value: Binding<Double>, description: LocalizedStringResource,
+        help: LocalizedStringResource
+    ) -> some View {
+        NumberRow(
+            title: title, value: value, format: .number.precision(.fractionLength(0)),
+            unit: UnitDuration.seconds.symbol, description: description
+        )
         .help(help)
-    }
-
-    private func rangeText(_ range: ClosedRange<Double>) -> String {
-        "between \(Int(range.lowerBound)) and \(Int(range.upperBound)) seconds"
     }
 }
 
+#if DEBUG
 #Preview("General") {
     GeneralPrefsPane()
         .environment(FaviconStore())
         .environment(GeoIPStore())
         .frame(width: 480, height: 1080)
 }
+#endif

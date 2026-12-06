@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// One torrent as the UI thinks about it. The wire-protocol equivalent is the
@@ -7,8 +11,15 @@ public struct Torrent: Identifiable, Hashable, Sendable {
     public var name: String
     public var hash: String
     public var size: Int64
+    /// One label for display: the dot, the Status column, the Error filter.
+    /// Folds in errors and the seed limit, so it can hide what the torrent is
+    /// doing; filters and actions read `activity` instead.
     public var status: TorrentStatus
+    /// What the daemon is doing with the torrent, unaffected by errors.
+    public var activity: TorrentActivity
     public var progress: Double
+    /// Verify progress, 0...1; only meaningful while `activity` is `.verifying`.
+    public var verifyProgress: Double
     public var downloadSpeed: Int64
     public var uploadSpeed: Int64
     public var connectedPeerCount: Int
@@ -36,7 +47,7 @@ public struct Torrent: Identifiable, Hashable, Sendable {
     public var pieceSize: Int64
     public var havePieces: Int
     public var queuePosition: Int?
-    public var errorMessage: String?
+    public var error: TorrentError?
     public var options: TorrentOptions
     /// Daemon timestamps, mapped from `doneDate` / `startDate`. nil = not yet
     /// (incomplete / never started); the UI renders an em dash.
@@ -69,7 +80,12 @@ public struct Torrent: Identifiable, Hashable, Sendable {
         hash: String,
         size: Int64,
         status: TorrentStatus,
+        // `nil` derives a best guess from `status`; the wire mapping passes the
+        // daemon's value, which `status` can't recover once an error or the
+        // seed limit has replaced it.
+        activity: TorrentActivity? = nil,
         progress: Double,
+        verifyProgress: Double = 0,
         downloadSpeed: Int64 = 0,
         uploadSpeed: Int64 = 0,
         connectedPeerCount: Int = 0,
@@ -89,7 +105,7 @@ public struct Torrent: Identifiable, Hashable, Sendable {
         pieceSize: Int64,
         havePieces: Int,
         queuePosition: Int? = nil,
-        errorMessage: String? = nil,
+        error: TorrentError? = nil,
         options: TorrentOptions = TorrentOptions(),
         completedAt: Date? = nil,
         startedAt: Date? = nil,
@@ -114,7 +130,9 @@ public struct Torrent: Identifiable, Hashable, Sendable {
         self.hash = hash
         self.size = size
         self.status = status
+        self.activity = activity ?? TorrentActivity(bestGuessFor: status, progress: progress)
         self.progress = progress
+        self.verifyProgress = verifyProgress
         self.downloadSpeed = downloadSpeed
         self.uploadSpeed = uploadSpeed
         self.connectedPeerCount = connectedPeerCount
@@ -134,7 +152,7 @@ public struct Torrent: Identifiable, Hashable, Sendable {
         self.pieceSize = pieceSize
         self.havePieces = havePieces
         self.queuePosition = queuePosition
-        self.errorMessage = errorMessage
+        self.error = error
         self.options = options
         self.completedAt = completedAt
         self.startedAt = startedAt
@@ -157,17 +175,50 @@ public struct Torrent: Identifiable, Hashable, Sendable {
 }
 
 extension Torrent {
-    /// True when at least one live transfer link exists — a peer or webseed
-    /// moving data in either direction — or the torrent is verifying. Mirrors
-    /// Transmission's web (`testState(FilterActive)`) and GTK
-    /// (`Activity::ACTIVE`) definitions: an idle seed or a stalled download is
-    /// not active.
+    /// Progress-column value: the re-check's own progress while verifying (a
+    /// finished torrent otherwise reads 100% for the whole verify), else
+    /// overall completion.
+    public var displayProgress: Double {
+        activity == .verifying && verifyProgress > 0 ? verifyProgress : progress
+    }
+
+    /// Stopped by the daemon. Drives Resume / Pause and the Paused filter.
+    public var isStopped: Bool { activity == .stopped }
+
+    /// True while at least one live transfer link exists — a peer or webseed
+    /// moving data in either direction — or the torrent is being verified.
+    /// Mirrors Transmission's web client (`FilterActive`): an idle seed, a
+    /// stalled download or a torrent waiting in the verify queue is not active.
     public var isActive: Bool {
-        status == .checking
+        activity == .verifying
             || peersSendingToUs > 0
             || peersGettingFromUs > 0
             || webseedsSendingToUs > 0
     }
+
+    /// A magnet link assembled from the list poll's fields. `magnetLink` arrives
+    /// only with the inspector fetch, so list-level actions can't use it.
+    public var magnetURI: String {
+        var parts = ["xt=urn:btih:\(hash.lowercased())"]
+        if let name = name.addingPercentEncoding(withAllowedCharacters: Self.magnetValueAllowed),
+            !name.isEmpty
+        {
+            parts.append("dn=\(name)")
+        }
+        for tracker in trackers where !tracker.announce.isEmpty {
+            guard
+                let announce = tracker.announce.addingPercentEncoding(
+                    withAllowedCharacters: Self.magnetValueAllowed)
+            else { continue }
+            parts.append("tr=\(announce)")
+        }
+        return "magnet:?" + parts.joined(separator: "&")
+    }
+
+    /// `urlQueryAllowed` minus the characters that would split one query value
+    /// into two.
+    private static let magnetValueAllowed: CharacterSet = CharacterSet.urlQueryAllowed
+        .subtracting(CharacterSet(charactersIn: "&=+?#"))
 
     /// Overlay the inspector-fetched metadata onto the live list-poll torrent:
     /// transfer state stays fresh from the poll while static metadata and
@@ -189,8 +240,76 @@ extension Torrent {
     }
 }
 
+/// Whether Resume / Pause would do anything for a set of torrents. Each is
+/// enabled when at least one torrent would change, like Finder's mixed-state
+/// commands. Pausing also cancels a pending or running verify, so torrents
+/// in Checking can always be paused.
+public struct StartStopAvailability: Equatable, Sendable {
+    public var canStart: Bool
+    public var canStop: Bool
+
+    public init(canStart: Bool, canStop: Bool) {
+        self.canStart = canStart
+        self.canStop = canStop
+    }
+
+    public init(_ torrents: [Torrent]) {
+        canStart = torrents.contains { $0.isStopped }
+        canStop = torrents.contains { !$0.isStopped }
+    }
+}
+
+/// Why a torrent is in error. Typed rather than a sentence so the app
+/// writes the copy.
+public enum TorrentError: Hashable, Sendable {
+    /// The daemon flagged the torrent (`error` >= 2). `message` is its
+    /// `errorString`, empty when it gave none.
+    case daemon(code: Int, message: String)
+    /// Every tracker's last announce failed. `reasons` are the distinct
+    /// daemon messages, sorted; empty when none gave a reason.
+    case allTrackersFailed(reasons: [String])
+}
+
 public enum TorrentStatus: String, Sendable, Hashable, CaseIterable, Codable {
     case downloading, seeding, paused, checking, queued, error, completed
+}
+
+/// The daemon's own activity (`tr_torrent_activity`, the RPC's `status`),
+/// kept apart from `TorrentStatus` so an error or the seed limit can't hide
+/// it. A torrent can be in Error and Downloading at once.
+public enum TorrentActivity: String, Sendable, Hashable, CaseIterable, Codable {
+    case stopped, verifyQueued, verifying, downloadQueued, downloading, seedQueued, seeding
+
+    /// Maps the RPC `status` integer. Unknown values read as stopped.
+    public init(wireStatus: Int) {
+        switch wireStatus {
+        case 1: self = .verifyQueued
+        case 2: self = .verifying
+        case 3: self = .downloadQueued
+        case 4: self = .downloading
+        case 5: self = .seedQueued
+        case 6: self = .seeding
+        default: self = .stopped
+        }
+    }
+
+    /// For torrents not built from the wire (mocks, previews): the activity
+    /// `status` most likely stands for. An errored or completed torrent is
+    /// assumed to still be running.
+    public init(bestGuessFor status: TorrentStatus, progress: Double) {
+        let isDone = progress >= 1
+        switch status {
+        case .paused: self = .stopped
+        case .checking: self = .verifying
+        case .queued: self = isDone ? .seedQueued : .downloadQueued
+        case .downloading: self = .downloading
+        case .seeding, .completed: self = .seeding
+        case .error: self = isDone ? .seeding : .downloading
+        }
+    }
+
+    /// In the verify queue or being verified.
+    public var isVerify: Bool { self == .verifyQueued || self == .verifying }
 }
 
 /// Case order is the canonical display order for menus and dropdowns — high

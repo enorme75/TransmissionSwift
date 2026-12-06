@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import Foundation
 import Observation
@@ -63,7 +67,7 @@ final class FaviconStore {
             UserDefaults.standard.object(forKey: Self.key) == nil
             ? true
             : UserDefaults.standard.bool(forKey: Self.key)
-        logger.info("FaviconStore initialized (enabled: \(self.enabled))")
+        logger.info("FaviconStore initialised (enabled: \(self.enabled))")
     }
 
     func setEnabled(_ newValue: Bool) {

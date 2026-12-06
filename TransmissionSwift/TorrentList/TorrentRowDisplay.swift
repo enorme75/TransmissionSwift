@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import TransmissionCore
 
 /// Projection of a `Torrent` onto exactly the fields the table renders. Single
@@ -23,6 +27,8 @@ nonisolated struct TorrentRowDisplay: Equatable {
             && lhs.torrent.hash == rhs.torrent.hash
             && lhs.torrent.size == rhs.torrent.size
             && lhs.torrent.progress == rhs.torrent.progress
+            && lhs.torrent.verifyProgress == rhs.torrent.verifyProgress
+            && lhs.torrent.activity == rhs.torrent.activity
             && lhs.torrent.status == rhs.torrent.status
             && lhs.torrent.downloadSpeed == rhs.torrent.downloadSpeed
             && lhs.torrent.uploadSpeed == rhs.torrent.uploadSpeed
@@ -49,6 +55,6 @@ nonisolated struct TorrentRowDisplay: Equatable {
             && lhs.torrent.pieces == rhs.torrent.pieces
             && lhs.torrent.havePieces == rhs.torrent.havePieces
             && lhs.torrent.queuePosition == rhs.torrent.queuePosition
-            && lhs.torrent.errorMessage == rhs.torrent.errorMessage
+            && lhs.torrent.error == rhs.torrent.error
     }
 }

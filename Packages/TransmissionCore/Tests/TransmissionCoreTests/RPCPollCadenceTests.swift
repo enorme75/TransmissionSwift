@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 
@@ -24,5 +28,13 @@ struct RPCPollCadenceTests {
         #expect(PollingIntervals.normalized(600, to: PollingIntervals.refresh) == 300)
         #expect(PollingIntervals.normalized(2, to: PollingIntervals.freeSpace) == 5)
         #expect(PollingIntervals.normalized(7200, to: PollingIntervals.freeSpace) == 3600)
+    }
+
+    @Test("a full poll always emits; an empty incremental does not")
+    func emitPolicy() {
+        #expect(RPCTorrentService.shouldEmit(fullPoll: true, changed: 0, removed: 0))
+        #expect(!RPCTorrentService.shouldEmit(fullPoll: false, changed: 0, removed: 0))
+        #expect(RPCTorrentService.shouldEmit(fullPoll: false, changed: 1, removed: 0))
+        #expect(RPCTorrentService.shouldEmit(fullPoll: false, changed: 0, removed: 1))
     }
 }

@@ -1,6 +1,11 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionTestSupport
+import os
 
 @testable import TransmissionCore
 
@@ -75,7 +80,7 @@ struct TorrentActionModelTests {
         let (actions, list, service) = try await make()
         let id = list.torrents[0].id
 
-        await actions.setLabels([id], labels: ["Alpha", "Beta"])
+        try await actions.setLabels([id], labels: ["Alpha", "Beta"])
 
         let updated = try await service.torrents().first { $0.id == id }
         #expect(updated?.labels == ["Alpha", "Beta"])
@@ -86,10 +91,45 @@ struct TorrentActionModelTests {
         let (actions, list, service) = try await make()
         let id = list.torrents[0].id
 
-        let ok = await actions.renameTorrent(id, newName: "Renamed")
+        try await actions.renameTorrent(id, newName: "Renamed")
 
-        #expect(ok)
         let updated = try await service.torrents().first { $0.id == id }
         #expect(updated?.name == "Renamed")
+    }
+
+    @Test("add without a connected daemon throws a not-connected error")
+    func addWithoutConnection() async {
+        let list = TorrentListModel()
+        let actions = TorrentActionModel(list: list, inspector: InspectorModel(list: list))
+
+        let error = await #expect(throws: ActionError.self) {
+            try await actions.add(
+                fileURL: nil, linkURL: "magnet:?xt=urn:btih:abc", destination: "",
+                labels: [], priority: .normal, startWhenAdded: true)
+        }
+
+        guard case .underlying(let underlying) = error else {
+            Issue.record("Expected .underlying, got \(String(describing: error))")
+            return
+        }
+        #expect(underlying as? TorrentAddError == .notConnected)
+    }
+
+    @Test("reportingFailure sends a thrown error to onError")
+    func reportingFailure() async {
+        let list = TorrentListModel()
+        let actions = TorrentActionModel(list: list, inspector: InspectorModel(list: list))
+        let captured = OSAllocatedUnfairLock<ActionError?>(initialState: nil)
+        actions.onError = { error in captured.withLock { $0 = error } }
+
+        await actions.reportingFailure {
+            try await actions.renameTorrent(1, newName: "x")
+        }
+
+        let error = captured.withLock { $0 }
+        guard case .notConnected = error else {
+            Issue.record("Expected .notConnected, got \(String(describing: error))")
+            return
+        }
     }
 }

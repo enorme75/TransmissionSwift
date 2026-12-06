@@ -1,3 +1,8 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import CZlib
 import Foundation
 
 /// Sorted IPv4 → ISO-3166 country lookup, built from a DB-IP "IP to Country
@@ -15,25 +20,79 @@ public struct CountryIndex: Sendable {
 
     public init() {}
 
-    public init(csv: String) {
-        for line in csv.split(separator: "\n", omittingEmptySubsequences: true) {
-            let fields = line.split(separator: ",", maxSplits: 2)
-            guard fields.count == 3,
-                let start = Self.ipv4(fields[0]),
-                let end = Self.ipv4(fields[1])
-            else { continue }
-            let code = fields[2].trimmingCharacters(in: .whitespaces)
-            guard !code.isEmpty, code != "ZZ" else { continue }
-            starts.append(start)
-            ends.append(end)
-            rowCode.append(intern(code))
+    init(csv: String) {
+        for line in csv.split(whereSeparator: \.isNewline) {
+            appendRow(line)
         }
+        assertOrdering()
+    }
+
+    /// Builds the index by streaming a DB-IP gzip dump line by line. The dump is
+    /// ~31 MB uncompressed (732k rows); reading it into one `Data` + `String`
+    /// first leaves the allocator holding ~90 MB of high-water footprint for the
+    /// life of the process, so parse straight out of zlib instead.
+    public init?(gzipAt url: URL) {
+        guard let file = gzopen(url.path, "rb") else { return nil }
+        defer { _ = gzclose(file) }
+        // ~732k rows. Reserving keeps the three parallel arrays from repeatedly
+        // reallocating, and from holding a transient double copy, on the path
+        // that exists to keep memory use down.
+        starts.reserveCapacity(Self.typicalRowCount)
+        ends.reserveCapacity(Self.typicalRowCount)
+        rowCode.reserveCapacity(Self.typicalRowCount)
+        // DB-IP's longest row is under 100 bytes. gzgets only truncates a
+        // longer line, which then fails to parse — no worse than skipping it.
+        var buffer = [CChar](repeating: 0, count: 256)
+        while true {
+            let read = buffer.withUnsafeMutableBufferPointer { bytes in
+                gzgets(file, bytes.baseAddress, Int32(bytes.count))
+            }
+            guard read != nil else { break }
+            let text = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+            appendRow(String(decoding: text, as: UTF8.self))
+        }
+        // gzgets returns nil at EOF and on a corrupt or truncated stream. Only
+        // the former leaves a complete database; the latter would otherwise be
+        // cached as a valid, partially populated index.
+        var errorCode: Int32 = 0
+        _ = gzerror(file, &errorCode)
+        guard errorCode == 0, gzeof(file) != 0, !starts.isEmpty else { return nil }
+        assertOrdering()
+    }
+
+    private static let typicalRowCount = 750_000
+
+    /// Accepted country codes are two ASCII letters; `ZZ` (unknown) is dropped.
+    /// Anything else is a malformed row or a truncated line, not a flag.
+    private static func countryCode(_ text: String) -> String? {
+        guard text.count == 2, text.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        let code = text.uppercased()
+        return code == "ZZ" ? nil : code
+    }
+
+    private mutating func appendRow(_ line: some StringProtocol) {
+        let fields = line.split(separator: ",", maxSplits: 2)
+        guard fields.count == 3,
+            let start = Self.ipv4(fields[0]),
+            let end = Self.ipv4(fields[1])
+        else { return }
+        let rawCode = fields[2].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let code = Self.countryCode(rawCode) else { return }
+        starts.append(start)
+        ends.append(end)
+        rowCode.append(intern(code))
+    }
+
+    private func assertOrdering() {
         assert(
             zip(starts, starts.dropFirst()).allSatisfy { pair in pair.0 <= pair.1 },
             "GeoIP CSV was not in ascending start-IP order")
     }
 
     public var isEmpty: Bool { starts.isEmpty }
+
+    /// Rows with a valid IPv4 range and country code.
+    public var rowCount: Int { starts.count }
 
     public func countryCode(forIPv4 ip: UInt32) -> String? {
         guard !starts.isEmpty else { return nil }
@@ -54,6 +113,9 @@ public struct CountryIndex: Sendable {
 
     private mutating func intern(_ code: String) -> UInt16 {
         if let existing = codeIndex[code] { return existing }
+        // `appendRow` only accepts two-letter codes, so the count is bounded by
+        // 26 * 26 and the conversion can't trap.
+        assert(countryCodes.count < Int(UInt16.max))
         let index = UInt16(countryCodes.count)
         countryCodes.append(code)
         codeIndex[code] = index
@@ -74,8 +136,10 @@ public struct CountryIndex: Sendable {
                 octet = 0
                 digits = 0
                 dots += 1
-            } else if let digit = character.wholeNumberValue, (0...9).contains(digit) {
+            } else if character.isASCII, let digit = character.wholeNumberValue {
+                guard digits < 3 else { return nil }
                 octet = octet * 10 + UInt32(digit)
+                guard octet <= 255 else { return nil }
                 digits += 1
             } else {
                 return nil

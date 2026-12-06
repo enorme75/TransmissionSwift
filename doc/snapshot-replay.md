@@ -15,7 +15,7 @@ AI agent:
   peer IPs),
 - "works on my machine" applies to the *data*, not the code.
 
-Goal: capture the daemon's state into a self-contained, anonymized snapshot file
+Goal: capture the daemon's state into a self-contained, anonymised snapshot file
 **from inside the app**, and let the app (or tests) boot against it with a launch
 flag — no daemon, no credentials, no extra binary, safe to attach to a bug report
 or commit to the repo.
@@ -23,7 +23,7 @@ or commit to the repo.
 ## Design in one paragraph
 
 The app gains a **Developer pane in Settings** with a "Capture Snapshot…" button
-(plus per-capture anonymization toggles). It pulls the full state from the
+(plus per-capture anonymisation toggles). It pulls the full state from the
 currently-connected daemon (`session-get` + `torrent-get` with the full field
 list), deterministically redacts anything identifying (tracker URLs incl.
 passkeys, peer IPs, names, paths, infohashes, timestamps), leak-checks the result
@@ -90,8 +90,8 @@ string pass through untouched — they're what reproducibility is about.
 
 | Field class | Keys (suffix match) | Rule |
 |---|---|---|
-| Tracker URLs | `announce`, `scrape`, `host`, `blocklist-url` | Rewrite to `scheme://tracker-N.invalid/announce`. **Strip query and passkey-like path segments**; preserve scheme/port. Same host → same fake. Off with "Anonymize tracker names" (host kept, passkeys still stripped). |
-| Tracker short names | `sitename` | Length-preserving fuzz (kept when tracker anonymization is off) |
+| Tracker URLs | `announce`, `scrape`, `host`, `blocklist-url` | Rewrite to `scheme://tracker-N.invalid/announce`. **Strip query and passkey-like path segments**; preserve scheme/port. Same host → same fake. Off with "Anonymise tracker names" (host kept, passkeys still stripped). |
+| Tracker short names | `sitename` | Length-preserving fuzz (kept when tracker anonymisation is off) |
 | Peer addresses | `address` | IP → RFC 5737 range (IPv4) / `2001:db8::/32` (IPv6), deterministic per IP; port preserved |
 | Torrent / file / label names | `name`; `files[].name`, `labels[]` | **Kept by default** so torrents stay identifiable; fuzz with "Include torrent names" off. Fuzzing keeps extensions, spaces, separators, and digit/letter class |
 | Paths | `download-dir`, `incomplete-dir`, `downloadDir` | Fuzz path components, keep structure + extension |
@@ -120,7 +120,7 @@ Scans the redacted JSON for anything that shouldn't survive:
 - any IPv4 outside the RFC 5737 doc ranges + loopback
 - any IPv6 outside `2001:db8::/32` + loopback
 - any FQDN not ending in `.invalid` (and not `localhost`) — skipped when tracker
-  anonymization is off
+  anonymisation is off
 - `.onion` hostnames, `?key=`-style query params (never skipped — passkeys are
   non-negotiable)
 
@@ -137,15 +137,15 @@ stay integers) so the file decodes exactly like a live poll.
 ## Capture: in-app, Settings → Developer ✅
 
 A **Developer** pane (7th tab, `wrench.and.screwdriver` icon) with
-"Snapshots" + "Scope" + "Anonymization" sections:
+"Snapshots" + "Scope" + "Anonymisation" sections:
 
 - **Scope** (what gets captured): "Only capture torrents visible with current
   filters" (default on — the main window's filters/search/sort define the set)
   and "Limit torrent count" (default on, 10; stepper 1–500). The limit applies
   after filtering, in the currently-visible sort order, so the default capture
   is the 10 torrents you're looking at.
-- **Anonymization** (defaults favor identifiable, focused captures; reset each
-  launch): "Include torrent names" (default on), "Anonymize tracker names"
+- **Anonymisation** (defaults favour identifiable, focused captures; reset each
+  launch): "Include torrent names" (default on), "Anonymise tracker names"
   (default on — off keeps hosts/sitenames real but passkeys are always
   stripped), "Include infohashes" (default off), "Preserve timestamps"
   (default off).
@@ -198,6 +198,25 @@ alongside `--ephemeral-profiles`:
   from the stored session
 - `supportsActions == false` — read-only replay. Mutating a point-in-time record
   makes no sense; the UI already knows how to disable actions.
+- Sorting still works: replay hands `TorrentStore` an
+  `InMemoryTablePreferencesStore` seeded from the saved sort, so header clicks
+  take the same path as live without overwriting the real preference.
+
+### Live replay: `--snapshot-poll` / `--snapshot-latency`
+
+Some bugs only show against a server because the list keeps moving: a poll
+lands mid-click, a speed sort reorders rows every tick. Two optional flags make
+replay behave like a live, slow daemon (`just run-snapshot-live`):
+
+- `--snapshot-poll <seconds>` re-emits the list on that interval.
+  `SnapshotLiveSimulation` wobbles each active torrent's speeds around the
+  captured value (0.5x to 1.5x), advances downloads by what that speed would
+  fetch, and recomputes the ETA. Idle torrents stay idle. Deterministic per
+  (torrent, tick), so a failing run replays identically.
+- `--snapshot-latency <seconds>` delays every simulated response (each poll,
+  `torrents()`, `inspectorData`), like a remote daemon.
+
+Both default to off, which keeps the frozen replay the UI tests rely on.
 
 ## What this unlocks
 

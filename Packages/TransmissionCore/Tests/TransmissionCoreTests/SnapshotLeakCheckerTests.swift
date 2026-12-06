@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 
@@ -64,7 +68,7 @@ struct SnapshotLeakCheckerTests {
         expectClean("My Label", key: "labels", namesKept: true)
     }
 
-    @Test("real FQDN in a tracker host is a leak when trackers are anonymized")
+    @Test("real FQDN in a tracker host is a leak when trackers are anonymised")
     func realFQDNInHost() {
         expectLeak("tracker.example.org", key: "host")
     }
@@ -124,6 +128,34 @@ struct SnapshotLeakCheckerTests {
         expectLeak("see https://example.com/faq for details", key: "lastAnnounceResult")
     }
 
+    // MARK: - Magnet links / metadata
+
+    @Test("unredacted magnet tracker hosts and passkeys are leaks")
+    func magnetLeaks() {
+        expectLeak(
+            "magnet:?xt=urn:btih:aaaa&tr=https://tracker.example.org/announce",
+            key: "magnetLink")
+        expectLeak(
+            "magnet:?xt=urn:btih:aaaa&tr=https://tracker.example.org/announce?passkey=abc",
+            key: "magnetLink")
+        expectClean(
+            "magnet:?xt=urn:btih:aaaa&tr=https://tracker-1.invalid/announce",
+            key: "magnetLink")
+        expectClean(
+            "magnet:?xt=urn:btih:aaaa&tr=https://tracker.example.org/announce",
+            key: "magnetLink", anonymizeTrackers: false)
+    }
+
+    @Test("comments and creators keep structural tripwires")
+    func commentAndCreatorLeaks() {
+        expectLeak("see https://example.com/faq", key: "comment")
+        expectLeak("contact us at xyz.onion", key: "creator")
+        // Hostname-shaped strings are not checked here: the scrubber fully
+        // rewrites free text, so its fuzzed output can look like an FQDN.
+        expectClean("admin@example.com", key: "comment")
+        expectClean("Ubuntu CD releases.", key: "creator")
+    }
+
     // MARK: - Passthrough fields
 
     @Test("version strings and client names are not scanned")
@@ -156,11 +188,27 @@ struct SnapshotLeakCheckerTests {
         }
     }
 
+    @Test("redacted free text that looks like a hostname is not flagged")
+    func fuzzedFreeTextLookalikePasses() throws {
+        // Every free-text field is rewritten by the scrubber. Its output can
+        // legitimately look like a hostname: faking a nested host leaves a
+        // dotted prefix attached ("foo.tracker-1.invalid"), and path fuzzing
+        // keeps extensions ("f.LB"). Neither is real server data.
+        for creator in ["created by foo.a.LB", "built from /tmp/build/a.LB."] {
+            var raw = SnapshotFixtures.rawSnapshot()
+            raw.torrents[0].creator = creator
+            let (tree, _) = try SnapshotRedactor().redact(raw)
+            #expect(throws: Never.self) {
+                try SnapshotLeakChecker.check(tree, namesKept: true, anonymizeTrackers: true)
+            }
+        }
+    }
+
     @Test("the fully redacted fixture passes the leak check")
     func redactedFixturePasses() throws {
         let raw = SnapshotFixtures.rawSnapshot()
         let (tree, _) = try SnapshotRedactor().redact(raw)
-        // Default capture: names kept, trackers anonymized.
+        // Default capture: names kept, trackers anonymised.
         #expect(throws: Never.self) {
             try SnapshotLeakChecker.check(tree, namesKept: true, anonymizeTrackers: true)
         }

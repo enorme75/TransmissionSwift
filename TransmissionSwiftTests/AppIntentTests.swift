@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionCore
@@ -6,7 +10,7 @@ import TransmissionTestSupport
 @testable import TransmissionSwift
 
 /// Unit coverage for the App Intents surface: `AppEnvironment` resolution, the
-/// `Torrent` catalog/stats helpers, and each action's effect on a
+/// `Torrent` catalogue/stats helpers, and each action's effect on a
 /// `MockTorrentService`. Serialized because `AppEnvironment.register` sets a
 /// process-wide value.
 ///
@@ -140,7 +144,7 @@ struct AppIntentTests {
         }
     }
 
-    // MARK: - Torrent catalog + stats entity
+    // MARK: - Torrent catalogue + stats entity
 
     @Test func catalogEntitiesCarryServerID() async throws {
         let harness = try makeHarness()
@@ -238,7 +242,8 @@ struct AppIntentTests {
         #expect(entity.tracker == torrent.primaryTracker)
         #expect(entity.labels == torrent.labels.joined(separator: ", "))
         #expect(entity.downloadLimited == torrent.options.downloadLimited)
-        #expect(entity.downloadLimitKBps == torrent.options.downloadLimitKBps)
+        #expect(entity.downloadLimit.value == Double(torrent.options.downloadLimitKBps))
+        #expect(entity.downloadLimit.unit == .kilobytes)
     }
 
     @Test func torrentEntityParsesItsIdentifier() throws {
@@ -432,6 +437,19 @@ struct AppIntentTests {
         let after = try await harness.service.torrents()
         #expect(after.count == before + 1)
         #expect(after.contains { $0.name == "My Torrent" })
+    }
+
+    @Test func addTorrentURLAddsTorrent() async throws {
+        let harness = try makeHarness()
+        defer { cleanup(harness) }
+
+        let before = try await harness.service.torrents().count
+        let intent = AddMagnetLinkIntent()
+        intent.magnet = URL(string: "https://example.com/file.torrent")!
+        _ = try await intent.perform()
+
+        let after = try await harness.service.torrents()
+        #expect(after.count == before + 1)
     }
 
     @Test func setServerSpeedLimitsRejectsLimitWithoutValue() async throws {

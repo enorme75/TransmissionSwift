@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 
@@ -11,6 +15,8 @@ struct MappingsPrefsPane: View {
 
     /// Created fresh on every Add/Edit click; a non-nil model shows the sheet.
     @State private var editingModel: MappingEditorModel?
+    @State private var saveError: String?
+    @State private var pendingRemoval: OpenMapping?
 
     private let keychain = KeychainStore()
 
@@ -18,7 +24,7 @@ struct MappingsPrefsPane: View {
         Form {
             Section {
                 if mappingStore.mappings.isEmpty {
-                    Text("No mappings yet.")
+                    Text(.Preferences.mappingsPrefsEmptyMessage)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(mappingStore.mappings) { mapping in
@@ -29,32 +35,63 @@ struct MappingsPrefsPane: View {
                 Button {
                     editingModel = MappingEditorModel(existing: nil)
                 } label: {
-                    Label("Add Mapping…", systemImage: "plus")
+                    Label(.Preferences.mappingsPrefsAddButton, systemImage: "plus")
                 }
                 .buttonStyle(.borderless)
-            } header: {
-                Text("File Mappings")
             }
         }
         .formStyle(.grouped)
+        .alert(
+            .Preferences.mappingsPrefsErrorAlertTitle,
+            isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )
+        ) {
+            Button(.Preferences.mappingsPrefsErrorAlertOkButton) { saveError = nil }
+        } message: {
+            Text(saveError ?? "")
+        }
         .sheet(item: $editingModel) { model in
             MappingEditorSheet(
                 model: model,
-                onCancel: { editingModel = nil },
+                onDismiss: { editingModel = nil },
                 sampleServer: activeSampleServer,
                 sampleTorrent: torrentStore.inspector.detail ?? torrentStore.list.torrents.first,
-                samplePassword: "",
                 sampleDownloadDir: torrentStore.list.downloadDirectory,
                 resolveSamplePassword: { effectiveSamplePassword() },
                 onSave: { mapping in
-                    if mappingStore.mappings.contains(where: { $0.id == mapping.id }) {
-                        try? mappingStore.update(mapping)
-                    } else {
-                        try? mappingStore.add(mapping)
+                    do {
+                        if mappingStore.mappings.contains(where: { $0.id == mapping.id }) {
+                            try mappingStore.update(mapping)
+                        } else {
+                            try mappingStore.add(mapping)
+                        }
+                        return nil
+                    } catch {
+                        return error.localizedDescription
                     }
-                    editingModel = nil
+                },
+                onDuplicate: model.existing.map { mapping in
+                    {
+                        // Open the copy so it can be renamed straight away.
+                        if let copy = duplicate(mapping) { edit(copy) }
+                    }
+                },
+                onRemove: model.existing.map { mapping in
+                    {
+                        editingModel = nil
+                        remove(mapping)
+                    }
                 })
         }
+        .removalConfirmation(
+            .Preferences.mappingsPrefsRemoveConfirmTitle, item: $pendingRemoval,
+            message: { Self.removalMessage(for: $0.name) }, onRemove: remove)
+    }
+
+    static func removalMessage(for name: String) -> String {
+        String(localized: .Preferences.mappingsPrefsRemoveConfirmMessage(name: name))
     }
 
     private func row(_ mapping: OpenMapping) -> some View {
@@ -74,34 +111,58 @@ struct MappingsPrefsPane: View {
             }
             Spacer()
             Button {
-                editingModel = MappingEditorModel(existing: mapping)
+                edit(mapping)
             } label: {
-                Image(systemName: "pencil")
+                Image(systemName: "info.circle")
             }
             .buttonStyle(.borderless)
-            .help("Edit mapping")
-            Button {
-                try? mappingStore.remove(id: mapping.id)
-            } label: {
-                Image(systemName: "minus.circle")
-            }
-            .buttonStyle(.borderless)
-            .help("Delete mapping")
+            .help(.Preferences.mappingsPrefsDetailsHelp)
+            .accessibilityLabel(.Preferences.mappingsPrefsDetailsLabel(name: mapping.name))
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { edit(mapping) }
+        .contextMenu {
+            Button(.Preferences.mappingsPrefsMenuEdit) { edit(mapping) }
+            Button(.Preferences.mappingsPrefsMenuDuplicate) { duplicate(mapping) }
+            Divider()
+            Button(.Preferences.mappingsPrefsMenuRemove, role: .destructive) { pendingRemoval = mapping }
+        }
+    }
+
+    private func edit(_ mapping: OpenMapping) {
+        editingModel = MappingEditorModel(existing: mapping)
+    }
+
+    @discardableResult
+    private func duplicate(_ mapping: OpenMapping) -> OpenMapping? {
+        do {
+            return try mappingStore.duplicate(id: mapping.id)
+        } catch {
+            saveError = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func remove(_ mapping: OpenMapping) {
+        do {
+            try mappingStore.remove(id: mapping.id)
+        } catch {
+            saveError = error.localizedDescription
         }
     }
 
     private func scopeLabel(_ scope: MappingServerScope) -> String {
         switch scope {
         case .all:
-            return "All Servers"
+            return String(localized: .Preferences.mappingsPrefsScopeAll)
         case .local:
-            return "All Local Servers"
+            return String(localized: .Preferences.mappingsPrefsScopeLocal)
         case .remote:
-            return "All Remote Servers"
+            return String(localized: .Preferences.mappingsPrefsScopeRemote)
         case .only(let ids):
             let labels = profileStore.profiles.filter { ids.contains($0.id) }.map(\.label)
             switch labels.count {
-            case 0: return "No servers"
+            case 0: return String(localized: .Preferences.mappingsPrefsScopeNoServers)
             case 1: return labels[0]
             default: return "\(labels[0]) +\(labels.count - 1)"
             }
@@ -120,6 +181,7 @@ struct MappingsPrefsPane: View {
     }
 }
 
+#if DEBUG
 #Preview("Mappings") {
     MappingsPrefsPane()
         .environment(prefsPreviewProfileStore)
@@ -127,3 +189,4 @@ struct MappingsPrefsPane: View {
         .environment(prefsPreviewStore)
         .frame(width: 700, height: 480)
 }
+#endif

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionTestSupport
@@ -14,8 +18,9 @@ struct FilterFacetsTests {
         #expect(facets.statusCounts[.all] == torrents.count)
         // Active = a live peer/webseed link or checking, not the old union.
         #expect(facets.statusCounts[.active] == 7)
-        #expect(facets.statusCounts[.downloading] == 3)
-        #expect(facets.statusCounts[.seeding] == 3)
+        // The two errored fixtures also count under what they are doing.
+        #expect(facets.statusCounts[.downloading] == 4)
+        #expect(facets.statusCounts[.seeding] == 4)
         #expect(facets.statusCounts[.paused] == 1)
         #expect(facets.statusCounts[.checking] == 1)
         #expect(facets.statusCounts[.queued] == 1)
@@ -104,7 +109,8 @@ struct TorrentFilteringTests {
         let torrents = MockFixtures.torrents()
 
         #expect(torrents.filtered(by: TorrentFilterSelection(statuses: [.all])).count == torrents.count)
-        #expect(torrents.filtered(by: TorrentFilterSelection(statuses: [.downloading])).count == 3)
+        // Includes the errored download.
+        #expect(torrents.filtered(by: TorrentFilterSelection(statuses: [.downloading])).count == 4)
         #expect(torrents.filtered(by: TorrentFilterSelection(statuses: [.paused])).count == 1)
         #expect(torrents.filtered(by: TorrentFilterSelection(folders: ["Linux ISOs"])).count == 4)
         // "Linux" labels the three Linux ISOs (Ubuntu, Arch, Debian). The
@@ -117,26 +123,52 @@ struct TorrentFilteringTests {
     @Test("active matches live links and checking, not idle seeds or queued")
     func activeStatusFiltering() {
         func torrent(
-            status: TorrentStatus, sending: Int = 0, getting: Int = 0, webseeds: Int = 0
+            _ activity: TorrentActivity, sending: Int = 0, getting: Int = 0, webseeds: Int = 0
         ) -> Torrent {
-            Torrent(
-                id: 0, name: "t", hash: "h", size: 0, status: status, progress: 0,
-                peersSendingToUs: sending, peersGettingFromUs: getting,
-                webseedsSendingToUs: webseeds,
-                primaryTracker: "", downloadFolder: "", addedAt: .distantPast,
-                pieces: 0, pieceSize: 0, havePieces: 0
-            )
+            filterTorrent(
+                .downloading, activity, sending: sending, getting: getting, webseeds: webseeds)
         }
 
         let active = TorrentStatusFilter.active
-        #expect(active.matches(torrent(status: .downloading, sending: 1)))
-        #expect(active.matches(torrent(status: .seeding, getting: 1)))
-        #expect(active.matches(torrent(status: .downloading, webseeds: 1)))
-        #expect(active.matches(torrent(status: .checking)))
-        #expect(!active.matches(torrent(status: .downloading)))  // stalled, no live link
-        #expect(!active.matches(torrent(status: .seeding)))  // idle seed
-        #expect(!active.matches(torrent(status: .queued)))
-        #expect(!active.matches(torrent(status: .paused)))
+        #expect(active.matches(torrent(.downloading, sending: 1)))
+        #expect(active.matches(torrent(.seeding, getting: 1)))
+        #expect(active.matches(torrent(.downloading, webseeds: 1)))
+        #expect(active.matches(torrent(.verifying)))
+        #expect(!active.matches(torrent(.verifyQueued)))  // waiting, not hashing
+        #expect(!active.matches(torrent(.downloading)))  // stalled, no live link
+        #expect(!active.matches(torrent(.seeding)))  // idle seed
+        #expect(!active.matches(torrent(.downloadQueued)))
+        #expect(!active.matches(torrent(.stopped)))
+    }
+
+    @Test("status rows follow the daemon's activity, so an error overlaps them")
+    func statusRowsFollowActivity() {
+        func rows(_ status: TorrentStatus, _ activity: TorrentActivity) -> Set<TorrentStatusFilter> {
+            let torrent = filterTorrent(status, activity)
+            return Set(TorrentStatusFilter.allCases.filter { $0 != .all && $0.matches(torrent) })
+        }
+
+        #expect(rows(.downloading, .downloading) == [.downloading])
+        #expect(rows(.error, .downloading) == [.error, .downloading])
+        #expect(rows(.error, .seeding) == [.error, .seeding])  // e.g. all trackers failed
+        #expect(rows(.error, .stopped) == [.error, .paused])
+        #expect(rows(.error, .verifying) == [.error, .checking, .active])
+        #expect(rows(.checking, .verifyQueued) == [.checking])
+        #expect(rows(.completed, .stopped) == [.paused])  // stopped at its seed limit
+        #expect(rows(.completed, .seeding) == [.seeding])
+        #expect(rows(.queued, .downloadQueued) == [.queued])
+        #expect(rows(.queued, .seedQueued) == [.queued])
+    }
+
+    private func filterTorrent(
+        _ status: TorrentStatus, _ activity: TorrentActivity,
+        sending: Int = 0, getting: Int = 0, webseeds: Int = 0
+    ) -> Torrent {
+        Torrent(
+            id: 0, name: "t", hash: "h", size: 0, status: status, activity: activity, progress: 0,
+            peersSendingToUs: sending, peersGettingFromUs: getting, webseedsSendingToUs: webseeds,
+            primaryTracker: "", downloadFolder: "", addedAt: .distantPast,
+            pieces: 0, pieceSize: 0, havePieces: 0)
     }
 
     @Test("a torrent matches when any of its labels is selected")
@@ -180,7 +212,7 @@ struct TorrentFilteringTests {
         )
 
         #expect(!filtered.isEmpty)
-        #expect(filtered.allSatisfy { $0.status == .downloading })
+        #expect(filtered.allSatisfy { $0.activity == .downloading })
         #expect(filtered.allSatisfy { $0.primaryTracker == "releases.ubuntu.com" })
         #expect(filtered.allSatisfy { $0.labels.contains("Linux") })
     }
@@ -360,7 +392,10 @@ struct MockTorrentServiceTests {
         try await service.reannounce([5])
         let after = try await service.torrents().first { $0.id == 5 }!
         #expect(after.trackers.allSatisfy { $0.state == .working })
-        #expect(after.trackers.allSatisfy { $0.statusMessage == "Working — announced just now" })
+        #expect(
+            after.trackers.allSatisfy {
+                if case .working(.some) = $0.announceStatus { true } else { false }
+            })
     }
 }
 
@@ -533,6 +568,24 @@ struct TorrentStoreTests {
         #expect(store.list.torrents.count == 1)
     }
 
+    @Test("addFromExternalURL treats http(s) links as link adds")
+    @MainActor
+    func addFromExternalURLWebURL() async {
+        let service = MockTorrentService(initial: [])
+        let store = TorrentStore(service: service)
+        let url = URL(string: "https://example.com/file.torrent")!
+
+        store.addFromExternalURL(url, showDialog: true)
+        #expect(store.ui.showAddTorrent)
+        #expect(store.ui.addTorrentStartMode == .link)
+
+        store.ui.showAddTorrent = false
+        store.addFromExternalURL(url, showDialog: false)
+        #expect(!store.ui.showAddTorrent)
+        await waitFor { !store.list.torrents.isEmpty }
+        #expect(store.list.torrents.count == 1)
+    }
+
     @Test("add deletes the .torrent file after a successful add when asked")
     @MainActor
     func addDeletesSourceFile() async throws {
@@ -543,12 +596,11 @@ struct TorrentStoreTests {
         try Data("not really bencoded".utf8).write(to: file)
         try #require(FileManager.default.fileExists(atPath: file.path))
 
-        let added = await store.actions.add(
-            fileURL: file, magnetURL: nil, destination: "",
+        try await store.actions.add(
+            fileURL: file, linkURL: nil, destination: "",
             labels: [], priority: .normal, startWhenAdded: true,
             deleteFileAfterAdding: true)
 
-        #expect(added)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
@@ -564,14 +616,14 @@ struct TorrentStoreTests {
         try Data("fake torrent".utf8).write(to: torrent)
         try Data("notes".utf8).write(to: other)
 
-        await store.actions.add(
-            fileURL: torrent, magnetURL: nil, destination: "",
+        try await store.actions.add(
+            fileURL: torrent, linkURL: nil, destination: "",
             labels: [], priority: .normal, startWhenAdded: true,
             deleteFileAfterAdding: false)
         // The extension guard is the last line of defence against a caller
         // asking us to delete something that isn't a torrent file.
-        await store.actions.add(
-            fileURL: other, magnetURL: nil, destination: "",
+        try await store.actions.add(
+            fileURL: other, linkURL: nil, destination: "",
             labels: [], priority: .normal, startWhenAdded: true,
             deleteFileAfterAdding: true)
 
@@ -581,27 +633,26 @@ struct TorrentStoreTests {
 
     @Test("setLabels replaces labels on the selected torrents")
     @MainActor
-    func setLabelsAction() async {
+    func setLabelsAction() async throws {
         let service = MockTorrentService()
         let store = TorrentStore(service: service)
         await waitFor { !store.list.torrents.isEmpty }
 
-        await store.actions.setLabels([2, 5], labels: ["Archive"])
+        try await store.actions.setLabels([2, 5], labels: ["Archive"])
         await waitFor { store.list.torrents.first { $0.id == 2 }?.labels == ["Archive"] }
         #expect(store.list.torrents.first { $0.id == 5 }?.labels == ["Archive"])
     }
 
     @Test("addTracker appends the announce URL to the last tier")
     @MainActor
-    func addTrackerAction() async {
+    func addTrackerAction() async throws {
         let service = MockTorrentService()
         let store = TorrentStore(service: service)
         await waitFor { !store.list.torrents.isEmpty }
 
         let before = store.list.torrents.first { $0.id == 5 }!.trackers
-        let succeeded = await store.actions.addTracker(
+        try await store.actions.addTracker(
             5, announce: "https://new.example.org/announce")
-        #expect(succeeded)
 
         await waitFor { store.list.torrents.first { $0.id == 5 }?.trackers.count == before.count + 1 }
         let after = store.list.torrents.first { $0.id == 5 }!.trackers
@@ -612,15 +663,14 @@ struct TorrentStoreTests {
 
     @Test("removeTracker drops only that tracker")
     @MainActor
-    func removeTrackerAction() async {
+    func removeTrackerAction() async throws {
         let service = MockTorrentService()
         let store = TorrentStore(service: service)
         await waitFor { !store.list.torrents.isEmpty }
 
         let before = store.list.torrents.first { $0.id == 5 }!.trackers
         let target = before[0]
-        let succeeded = await store.actions.removeTracker(5, target)
-        #expect(succeeded)
+        try await store.actions.removeTracker(5, target)
 
         await waitFor { store.list.torrents.first { $0.id == 5 }?.trackers.count == before.count - 1 }
         let after = store.list.torrents.first { $0.id == 5 }!.trackers
@@ -629,7 +679,7 @@ struct TorrentStoreTests {
 
     @Test("moveTracker joins the target tier")
     @MainActor
-    func moveTrackerAction() async {
+    func moveTrackerAction() async throws {
         let service = MockTorrentService()
         let store = TorrentStore(service: service)
         await waitFor { !store.list.torrents.isEmpty }
@@ -637,8 +687,7 @@ struct TorrentStoreTests {
         let before = store.list.torrents.first { $0.id == 5 }!.trackers
         let moved = before.first { $0.tier == 0 }!
         let target = before.first { $0.tier > 0 }!
-        let succeeded = await store.actions.moveTracker(5, moved, toTier: target.tier)
-        #expect(succeeded)
+        try await store.actions.moveTracker(5, moved, toTier: target.tier)
 
         // The tracker count is unchanged, so wait for the placement itself.
         await waitFor {
@@ -658,7 +707,7 @@ struct TorrentStoreTests {
 
     @Test("replaceTracker swaps the URL and keeps the tier")
     @MainActor
-    func replaceTrackerAction() async {
+    func replaceTrackerAction() async throws {
         let service = MockTorrentService()
         let store = TorrentStore(service: service)
         await waitFor { !store.list.torrents.isEmpty }
@@ -666,8 +715,7 @@ struct TorrentStoreTests {
         let before = store.list.torrents.first { $0.id == 5 }!.trackers
         let target = before.first { $0.tier == 1 }!
         let replacement = "https://new.example.org/announce"
-        let succeeded = await store.actions.replaceTracker(5, target, announce: replacement)
-        #expect(succeeded)
+        try await store.actions.replaceTracker(5, target, announce: replacement)
 
         await waitFor {
             store.list.torrents.first { $0.id == 5 }?.trackers.contains {
@@ -682,13 +730,12 @@ struct TorrentStoreTests {
 
     @Test("renameTorrent renames through the service and reports success")
     @MainActor
-    func renameTorrentAction() async {
+    func renameTorrentAction() async throws {
         let service = MockTorrentService()
         let store = TorrentStore(service: service)
         await waitFor { !store.list.torrents.isEmpty }
 
-        let succeeded = await store.actions.renameTorrent(2, newName: "Renamed via Store")
-        #expect(succeeded)
+        try await store.actions.renameTorrent(2, newName: "Renamed via Store")
         await waitFor { store.list.torrents.first { $0.id == 2 }?.name == "Renamed via Store" }
     }
 
@@ -803,7 +850,7 @@ struct TorrentStoreTests {
         store.list.toggleLabelFilter("Linux")
 
         #expect(!store.list.visibleTorrents.isEmpty)
-        #expect(store.list.visibleTorrents.allSatisfy { $0.status == .downloading })
+        #expect(store.list.visibleTorrents.allSatisfy { $0.activity == .downloading })
         #expect(store.list.visibleTorrents.allSatisfy { $0.primaryTracker == "releases.ubuntu.com" })
         #expect(store.list.visibleTorrents.allSatisfy { $0.labels.contains("Linux") })
     }
@@ -892,5 +939,71 @@ struct TorrentStoreTests {
         await waitFor { !store.list.torrents.contains { $0.labels.contains("Media") } }
 
         #expect(store.list.selectedSidebarFilters.contains(.label(name: "Linux")))
+    }
+
+    @Test("connecting to another server clears selection, search and staged dialogs")
+    @MainActor
+    func connectClearsPerServerState() async {
+        let store = TorrentStore(service: MockTorrentService())
+        await waitFor { !store.list.torrents.isEmpty }
+
+        store.list.selectedTorrentIDs = [1]
+        store.list.searchQuery = "Interstellar"
+        store.actions.pendingRemoval = PendingRemoval(ids: [1], deleteLocalData: true)
+        store.ui.showEditLabels = true
+        store.ui.editLabelsTargetIDs = [1]
+        store.ui.showSetLocation = true
+        store.ui.setLocationTargetIDs = [1]
+        store.ui.showRenameTorrent = true
+        store.ui.renameTorrentTargetID = 1
+        store.lastActionError = .failed(message: "boom")
+
+        store.connect(service: MockTorrentService(initial: []))
+
+        #expect(store.list.selectedTorrentIDs.isEmpty)
+        #expect(store.list.searchQuery.isEmpty)
+        #expect(store.actions.pendingRemoval == nil)
+        #expect(store.ui.editLabelsTargetIDs.isEmpty)
+        #expect(!store.ui.showEditLabels)
+        #expect(store.ui.setLocationTargetIDs.isEmpty)
+        #expect(!store.ui.showSetLocation)
+        #expect(store.ui.renameTorrentTargetID == nil)
+        #expect(!store.ui.showRenameTorrent)
+        #expect(store.lastActionError == nil)
+        #expect(store.list.torrents.isEmpty)
+    }
+
+    @Test("health failures raise the reconnecting flag and recovery clears it")
+    @MainActor
+    func reconnectingFlag() async {
+        let service = MockTorrentService()
+        let store = TorrentStore(service: service)
+        await waitFor { store.connection == .connected }
+        #expect(!store.isReconnecting)
+
+        await service.reportHealth(.failing)
+        await waitFor { store.isReconnecting }
+        #expect(store.isReconnecting)
+
+        await service.reportHealth(.ok)
+        await waitFor { !store.isReconnecting }
+        #expect(!store.isReconnecting)
+    }
+
+    @Test("disconnect stops polling and clears per-server state")
+    @MainActor
+    func disconnectClearsPerServerState() async {
+        let store = TorrentStore(service: MockTorrentService())
+        await waitFor { !store.list.torrents.isEmpty }
+
+        store.list.selectedTorrentIDs = [1]
+        store.list.searchQuery = "Interstellar"
+        store.disconnect(reason: "No server configured")
+
+        #expect(store.connection == .disconnected(reason: "No server configured"))
+        #expect(store.list.torrents.isEmpty)
+        #expect(store.list.selectedTorrentIDs.isEmpty)
+        #expect(store.list.searchQuery.isEmpty)
+        #expect(!store.actionsEnabled)
     }
 }

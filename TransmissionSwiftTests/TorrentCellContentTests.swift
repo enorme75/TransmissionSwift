@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import Testing
 import TransmissionCore
@@ -28,7 +32,7 @@ struct TorrentCellContentTests {
         #expect(content.shape == .progress)
         #expect(content.progressValue == 0.42)
         #expect(content.percentText == "42%")
-        #expect(content.accessibilityLabel == "42 percent")
+        #expect(content.accessibilityLabel == "42%")
         #expect(content.progressTint == torrent.status.nsDisplayColor)
     }
 
@@ -78,7 +82,7 @@ struct TorrentCellContentTests {
     @Test func cellContent_errorMessagePresentIsRed() {
         let content = TorrentCellContent.make(
             for: .errorMessage,
-            row: TorrentRowDisplay(makeTableTorrent(errorMessage: "tracker down")),
+            row: TorrentRowDisplay(makeTableTorrent(error: .daemon(code: 2, message: "tracker down"))),
             downloadDirectoryBase: nil)
         #expect(content.text == "tracker down")
         #expect(content.color == .systemRed)

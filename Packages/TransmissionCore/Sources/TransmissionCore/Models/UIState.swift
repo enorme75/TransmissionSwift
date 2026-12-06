@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 /// Lifecycle of the active server connection. Drives empty / skeleton / error
@@ -17,7 +21,7 @@ public enum ConnectionState: Sendable, Equatable {
     }
 }
 
-/// One of the five tabs in the right-pane inspector.
+/// One of the four tabs in the right-pane inspector.
 public enum InspectorTab: String, Hashable, Sendable, CaseIterable, Codable {
-    case general, files, peers, trackers, options
+    case general, files, peers, trackers
 }

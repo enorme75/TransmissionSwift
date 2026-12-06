@@ -1,8 +1,15 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 
 struct AboutView: View {
-    private let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    private let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+    private let appVersion =
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        ?? String(localized: .App.aboutUnknownValue)
+    private let buildNumber =
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? String(localized: .App.aboutUnknownValue)
 
     var body: some View {
         VStack(spacing: 16) {
@@ -10,25 +17,24 @@ struct AboutView: View {
                 .resizable()
                 .frame(width: 64, height: 64)
 
-            Text("TransmissionSwift")
+            Text(verbatim: "TransmissionSwift")
                 .font(.title2)
                 .fontWeight(.medium)
 
-            Text("Version \(appVersion) (\(buildNumber))")
+            Text(.App.aboutVersion(version: appVersion, build: buildNumber))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Link(
-                "github.com/jvacek/TransmissionSwift",
-                destination: URL(string: "https://github.com/jvacek/TransmissionSwift")!
-            )
+            Link(destination: URL(string: "https://github.com/jvacek/TransmissionSwift")!) {
+                Text(verbatim: "github.com/jvacek/TransmissionSwift")
+            }
             .font(.subheadline)
 
             Divider()
                 .frame(width: 240)
 
             Text(
-                "A native macOS remote control for the Transmission BitTorrent daemon."
+                .App.aboutTagline
             )
             .font(.caption)
             .foregroundStyle(.secondary)

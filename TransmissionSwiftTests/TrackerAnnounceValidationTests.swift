@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionCore
@@ -13,8 +17,7 @@ struct TrackerAnnounceValidationTests {
             tier: 0,
             host: URL(string: announce)?.host ?? announce,
             announce: announce,
-            state: .idle,
-            statusMessage: "",
+            announceStatus: .unknown,
             seedCount: 0,
             leechCount: 0,
             downloadCount: 0
@@ -85,7 +88,7 @@ struct TrackerAnnounceValidationTests {
     @Test func trackers_without_an_announce_url_never_match() {
         let existing = [
             Tracker(
-                tier: 0, host: "legacy.example", state: .idle, statusMessage: "",
+                tier: 0, host: "legacy.example", announceStatus: .unknown,
                 seedCount: 0, leechCount: 0, downloadCount: 0)
         ]
         #expect(trackerAnnounceValidation("https://legacy.example/announce", existing: existing) == nil)

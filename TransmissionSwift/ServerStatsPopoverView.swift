@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 import TransmissionRPC
@@ -10,13 +14,13 @@ struct ServerStatsPopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let stats = store.session.sessionStats {
-                section("Current session", stats.currentStats)
+                section(.App.serverStatsCurrentSection, stats.currentStats, showsSessionCount: false)
                 Divider()
-                section("All time", stats.cumulativeStats)
+                section(.App.serverStatsAllTimeSection, stats.cumulativeStats, showsSessionCount: true)
             } else {
-                Text("Statistics unavailable")
+                Text(.App.serverStatsUnavailable)
                     .foregroundStyle(.secondary)
-                Text("The server did not report its transfer statistics.")
+                Text(.App.serverStatsUnavailableCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -26,22 +30,24 @@ struct ServerStatsPopoverView: View {
         .task { await store.session.refreshSessionStats() }
     }
 
-    private func section(_ title: String, _ stats: SessionStats.Stats) -> some View {
+    private func section(
+        _ title: LocalizedStringResource, _ stats: SessionStats.Stats, showsSessionCount: Bool
+    ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.headline)
-            row("Downloaded", ColumnFormatters.humanizedSize(stats.downloadedBytes))
-            row("Uploaded", ColumnFormatters.humanizedSize(stats.uploadedBytes))
-            row("Ratio", ratioText(stats))
-            row("Files added", "\(stats.filesAdded)")
-            row("Active time", ColumnFormatters.humanizedDuration(stats.secondsActive))
-            if title == "All time" {
-                row("Sessions", "\(stats.sessionCount)")
+            row(.App.serverStatsDownloadedLabel, ColumnFormatters.humanizedSize(stats.downloadedBytes))
+            row(.App.serverStatsUploadedLabel, ColumnFormatters.humanizedSize(stats.uploadedBytes))
+            row(.App.serverStatsRatioLabel, ratioText(stats))
+            row(.App.serverStatsFilesAddedLabel, "\(stats.filesAdded)")
+            row(.App.serverStatsActiveTimeLabel, ColumnFormatters.humanizedDuration(stats.secondsActive))
+            if showsSessionCount {
+                row(.App.serverStatsSessionsLabel, "\(stats.sessionCount)")
             }
         }
     }
 
-    private func row(_ label: String, _ value: String) -> some View {
+    private func row(_ label: LocalizedStringResource, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
                 .foregroundStyle(.secondary)
@@ -54,6 +60,6 @@ struct ServerStatsPopoverView: View {
     private func ratioText(_ stats: SessionStats.Stats) -> String {
         guard stats.downloadedBytes > 0 else { return "\u{2014}" }
         let ratio = Double(stats.uploadedBytes) / Double(stats.downloadedBytes)
-        return String(format: "%.2f", ratio)
+        return ratio.formatted(.number.precision(.fractionLength(2)))
     }
 }

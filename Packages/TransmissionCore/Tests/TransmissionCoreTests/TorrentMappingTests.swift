@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 
@@ -12,6 +16,8 @@ private func makeWire(
     error: Int = 0,
     errorString: String = "",
     isFinished: Bool = false,
+    percentDone: Double = 0.0,
+    recheckProgress: Double? = nil,
     eta: Int = -1,
     uploadRatio: Double = 0.0,
     bandwidthPriority: Int = 0,
@@ -59,7 +65,8 @@ private func makeWire(
         error: error,
         errorString: errorString,
         isFinished: isFinished,
-        percentDone: 0.0,
+        percentDone: percentDone,
+        recheckProgress: recheckProgress,
         rateDownload: 0,
         rateUpload: 0,
         peersConnected: 0,
@@ -123,22 +130,36 @@ struct StatusMappingTests {
         #expect(t3.status == .error)
     }
 
-    @Test("error >= 2 with non-empty errorString uses errorString")
-    func errorMessageFromString() {
+    @Test("activity keeps the daemon's state when an error or the seed limit owns the status")
+    func activityIgnoresErrorAndFinished() {
+        let expected: [Int: TorrentActivity] = [
+            0: .stopped, 1: .verifyQueued, 2: .verifying, 3: .downloadQueued,
+            4: .downloading, 5: .seedQueued, 6: .seeding,
+        ]
+        for (wireStatus, activity) in expected {
+            #expect(Torrent(wire: makeWire(status: wireStatus)).activity == activity)
+            #expect(Torrent(wire: makeWire(status: wireStatus, error: 2)).activity == activity)
+        }
+        #expect(Torrent(wire: makeWire(status: 0, isFinished: true)).activity == .stopped)
+        #expect(Torrent(wire: makeWire(status: 99)).activity == .stopped)
+    }
+
+    @Test("error >= 2 carries the daemon's code and errorString")
+    func errorFromDaemon() {
         let t = Torrent(wire: makeWire(error: 2, errorString: "Disk full"))
-        #expect(t.errorMessage == "Disk full")
+        #expect(t.error == .daemon(code: 2, message: "Disk full"))
     }
 
-    @Test("error >= 2 with empty errorString falls back to generic message")
-    func errorMessageFallback() {
+    @Test("error >= 2 with empty errorString keeps the code")
+    func errorWithoutString() {
         let t = Torrent(wire: makeWire(error: 3, errorString: ""))
-        #expect(t.errorMessage == "Error 3")
+        #expect(t.error == .daemon(code: 3, message: ""))
     }
 
-    @Test("error < 2 yields nil errorMessage")
-    func noErrorMessage() {
-        #expect(Torrent(wire: makeWire(error: 0)).errorMessage == nil)
-        #expect(Torrent(wire: makeWire(error: 1, errorString: "warning")).errorMessage == nil)
+    @Test("error < 2 yields no error")
+    func noError() {
+        #expect(Torrent(wire: makeWire(error: 0)).error == nil)
+        #expect(Torrent(wire: makeWire(error: 1, errorString: "warning")).error == nil)
     }
 
     @Test("error == 1 (tracker warning) does not override status")
@@ -158,15 +179,72 @@ struct StatusMappingTests {
     @Test("status 0 maps to .paused")
     func status0() { #expect(Torrent(wire: makeWire(status: 0)).status == .paused) }
 
-    @Test("status 1, 3, 5 map to .queued")
+    @Test("wire status 0 marks the torrent stopped, finished or not")
+    func isStoppedFollowsWireStatus() {
+        #expect(Torrent(wire: makeWire(status: 0)).isStopped)
+        #expect(Torrent(wire: makeWire(status: 0, isFinished: true)).isStopped)
+        #expect(!Torrent(wire: makeWire(status: 4)).isStopped)
+        #expect(!Torrent(wire: makeWire(status: 6, isFinished: true)).isStopped)
+    }
+
+    @Test("a non-wire torrent derives its activity from its status")
+    func activityDerivedFromStatus() {
+        func make(status: TorrentStatus, activity: TorrentActivity? = nil, progress: Double = 0) -> Torrent {
+            Torrent(
+                id: 1,
+                name: "Torrent",
+                hash: "hash",
+                size: 1,
+                status: status,
+                activity: activity,
+                progress: progress,
+                primaryTracker: "",
+                downloadFolder: "/downloads",
+                addedAt: Date(timeIntervalSince1970: 0),
+                pieces: 1,
+                pieceSize: 1,
+                havePieces: 0)
+        }
+
+        #expect(make(status: .paused).isStopped)
+        #expect(make(status: .seeding).activity == .seeding)
+        #expect(make(status: .checking).activity == .verifying)
+        #expect(make(status: .queued).activity == .downloadQueued)
+        #expect(make(status: .queued, progress: 1).activity == .seedQueued)
+        #expect(make(status: .error).activity == .downloading)
+        #expect(make(status: .error, progress: 1).activity == .seeding)
+        // An explicit value from a non-wire source still wins.
+        #expect(!make(status: .paused, activity: .seeding).isStopped)
+    }
+
+    @Test("status 3, 5 (transfer waits) map to .queued")
     func queuedStatuses() {
-        for s in [1, 3, 5] {
+        for s in [3, 5] {
             #expect(Torrent(wire: makeWire(status: s)).status == .queued, "status \(s) should be .queued")
         }
     }
 
-    @Test("status 2 maps to .checking")
-    func status2() { #expect(Torrent(wire: makeWire(status: 2)).status == .checking) }
+    @Test("status 1 (queued for verification) and 2 map to .checking")
+    func checkingStatuses() {
+        for s in [1, 2] {
+            #expect(Torrent(wire: makeWire(status: s)).status == .checking, "status \(s) should be .checking")
+        }
+    }
+
+    @Test("recheckProgress drives displayProgress only while verifying")
+    func recheckProgressDisplay() {
+        #expect(
+            Torrent(wire: makeWire(status: 2, percentDone: 1, recheckProgress: 0.4)).displayProgress == 0.4)
+        // An error owning the status must not hide the verify's progress.
+        #expect(
+            Torrent(wire: makeWire(status: 2, error: 2, percentDone: 1, recheckProgress: 0.4))
+                .displayProgress == 0.4)
+        // A finished torrent's re-check must not leak into another state.
+        #expect(
+            Torrent(wire: makeWire(status: 6, percentDone: 1, recheckProgress: 0.4)).displayProgress == 1)
+        // Old daemons / snapshots without the field fall back to completion.
+        #expect(Torrent(wire: makeWire(status: 2, percentDone: 0.3)).displayProgress == 0.3)
+    }
 
     @Test("status 4 maps to .downloading")
     func status4() { #expect(Torrent(wire: makeWire(status: 4)).status == .downloading) }
@@ -227,7 +305,7 @@ struct TrackerFailureStatusTests {
         )
         let t = Torrent(wire: wire)
         #expect(t.status == .error)
-        #expect(t.errorMessage == "All trackers failed — Connection timed out")
+        #expect(t.error == .allTrackersFailed(reasons: ["Connection timed out"]))
     }
 
     @Test("downloading torrent with all trackers failed → .error")
@@ -290,7 +368,7 @@ struct TrackerFailureStatusTests {
         )
         let t = Torrent(wire: wire)
         #expect(t.status == .error)
-        #expect(t.errorMessage == "unregistered torrent")
+        #expect(t.error == .daemon(code: 2, message: "unregistered torrent"))
     }
 
     @Test("empty tracker result falls back to 'Announce failed' in the message")
@@ -302,7 +380,7 @@ struct TrackerFailureStatusTests {
         )
         let t = Torrent(wire: wire)
         #expect(t.status == .error)
-        #expect(t.errorMessage == "All trackers failed — Announce failed")
+        #expect(t.error == .allTrackersFailed(reasons: []))
     }
 }
 
@@ -602,14 +680,14 @@ struct TrackerMappingTests {
             stat: makeStat(hasAnnounced: true, lastAnnounceSucceeded: false, lastAnnounceResult: "Connection timed out")
         )
         #expect(t.state == .error)
-        #expect(t.statusMessage == "Connection timed out")
+        #expect(t.announceStatus == .failed(reason: "Connection timed out"))
     }
 
     @Test("empty lastAnnounceResult falls back to generic error message")
     func emptyErrorResult() {
         let t = Tracker(stat: makeStat(hasAnnounced: true, lastAnnounceSucceeded: false, lastAnnounceResult: ""))
         #expect(t.state == .error)
-        #expect(t.statusMessage == "Announce failed")
+        #expect(t.announceStatus == .failed(reason: ""))
     }
 
     @Test("lastAnnounceSucceeded → .working")
@@ -624,11 +702,11 @@ struct TrackerMappingTests {
         #expect(t.state == .working)
     }
 
-    @Test("never announced → .idle with 'Not yet announced' message")
+    @Test("never announced → .idle, not yet announced")
     func neverAnnounced() {
         let t = Tracker(stat: makeStat(hasAnnounced: false))
         #expect(t.state == .idle)
-        #expect(t.statusMessage == "Not yet announced")
+        #expect(t.announceStatus == .notYetAnnounced)
     }
 
     @Test("announced previously but waiting → .idle with 'Waiting' message")
@@ -738,6 +816,7 @@ struct RPCTorrentServiceTests {
         private(set) var fullPolls = 0
         private var fullPollTorrents: [WireTorrent] = []
         private var incrementalTorrents: [WireTorrent] = []
+        private var torrentGetError: TransmissionError?
 
         /// Which response a test can hold, so it lands after the snapshot it
         /// must no longer be allowed to write.
@@ -753,6 +832,11 @@ struct RPCTorrentServiceTests {
         func setStubTorrents(full: [WireTorrent], incremental: [WireTorrent] = []) {
             fullPollTorrents = full
             incrementalTorrents = incremental
+        }
+
+        /// Makes the next polls fail, so the health stream can be observed.
+        func setTorrentGetError(_ error: TransmissionError?) {
+            torrentGetError = error
         }
 
         /// Answer the next request of this kind from current state, then block
@@ -779,6 +863,7 @@ struct RPCTorrentServiceTests {
             -> TorrentGetResponse
         {
             callCount += 1
+            if let torrentGetError { throw torrentGetError }
             let kind: Gate
             let response: TorrentGetResponse
             if ids == nil {
@@ -875,10 +960,13 @@ struct RPCTorrentServiceTests {
         let afterStop = try #require(try await iterator.next())
         #expect(afterStop.first?.status == .paused)
 
-        // The next tick is incremental and the stub reports no changes, so the
-        // emitted snapshot is the cache — which must carry the stop.
+        // The next tick is incremental. Give it one changed torrent so it
+        // emits; the merged cache must still carry the stop.
+        await stub.setStubTorrents(
+            full: [makeWire(status: 4)], incremental: [makeWire(id: 2, status: 4)])
         let next = try #require(try await iterator.next())
-        #expect(next.first?.status == .paused)
+        #expect(next.first { $0.id == 1 }?.status == .paused)
+        #expect(next.contains { $0.id == 2 })
     }
 
     @Test("a new stream starts from a full poll instead of the old cache")
@@ -913,6 +1001,9 @@ struct RPCTorrentServiceTests {
         let stream = await service.torrentsStream()
         var iterator = stream.makeAsyncIterator()
         _ = try await iterator.next()
+        // Give the next incremental tick something to emit, otherwise the
+        // no-change skip would make this test wait for a real change.
+        await stub.setStubTorrents(full: [], incremental: [makeWire(id: 2, status: 4)])
         // Let the loop reach its sleep before posting.
         try await Task.sleep(for: .milliseconds(100))
 
@@ -921,6 +1012,26 @@ struct RPCTorrentServiceTests {
         _ = try await iterator.next()
         // Without the wake-up this would wait out the whole 2-second interval.
         #expect(Date().timeIntervalSince(posted) < 1.5)
+    }
+
+    @Test("health reports a failed poll and recovery")
+    func healthReportsFailures() async throws {
+        let stub = StubClient()
+        let service = RPCTorrentService(
+            client: stub, pollingInterval: { 60 }, incrementalPollingInterval: { 0.1 },
+            retryDelayProvider: { _ in 0.05 })
+        let health = await service.pollHealth()
+        let stream = await service.torrentsStream()
+        var torrents = stream.makeAsyncIterator()
+        _ = try await torrents.next()
+        var states = health.makeAsyncIterator()
+        #expect(await states.next() == .ok)
+
+        await stub.setTorrentGetError(.network(URLError(.timedOut)))
+        #expect(await states.next() == .failing)
+
+        await stub.setTorrentGetError(nil)
+        #expect(await states.next() == .ok)
     }
 
     @Test("a response from a replaced stream cannot seed the new stream's cache")
@@ -947,7 +1058,10 @@ struct RPCTorrentServiceTests {
         let initial = try #require(try await second.next())
         #expect(initial.map(\.id) == [2])
 
-        // The cancelled response lands late and must not resurrect id 99.
+        // The cancelled response lands late and must not resurrect id 99. Give
+        // the next incremental tick a change so it emits promptly.
+        await stub.setStubTorrents(
+            full: [makeWire(id: 2, status: 4)], incremental: [makeWire(id: 2, status: 6)])
         await stub.release()
         let next = try #require(try await second.next())
         #expect(next.map(\.id) == [2])
@@ -1110,7 +1224,7 @@ struct RPCSetLabelsTests {
         let stub = StubClient(rpcVersion: 16)
         let service = RPCTorrentService(client: stub, pollingInterval: { 60 })
 
-        await #expect(throws: TransmissionError.self) {
+        await #expect(throws: TorrentServiceError.featureUnsupported(.labels, rpcVersion: 16)) {
             try await service.setLabels([1], labels: ["A"])
         }
         #expect(await stub.setCallCount == 0)

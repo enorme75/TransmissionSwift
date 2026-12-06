@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionCore
@@ -65,7 +69,7 @@ struct TorrentRowDisplayTests {
             case .label: changed.labels = ["x"]
             case .priority: changed.priority = .high
             case .status: changed.status = .seeding
-            case .errorMessage: changed.errorMessage = "boom"
+            case .errorMessage: changed.error = .daemon(code: 2, message: "boom")
             case .pieces: changed.pieces += 1
             case .downloadFolder: changed.downloadFolder = "/other"
             case .hash: changed.hash = "other"

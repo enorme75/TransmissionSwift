@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import SwiftUI
 import TransmissionCore
 
@@ -13,7 +17,6 @@ struct SetLocationSheet: View {
     @Environment(TorrentStore.self) private var store
     @Binding var isPresented: Bool
     let ids: [Torrent.ID]
-    var serverName: String? = nil
 
     @State private var location: String = ""
     @State private var moveData = true
@@ -25,14 +28,14 @@ struct SetLocationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Set Location")
+            Text(.Sheets.setLocationTitle)
                 .font(.headline)
             Text(subtitle)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             if isMixed {
-                Text("They are in different folders — applying sets all to the same location.")
+                Text(.Sheets.setLocationMixedWarning)
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(nil)
@@ -43,11 +46,14 @@ struct SetLocationSheet: View {
                 path: $location,
                 defaultDirectory: store.list.downloadDirectory,
                 folders: suggestions,
-                serverName: serverName
+                torrentName: ids.count == 1
+                    ? store.list.torrents.first { ids.contains($0.id) }?.name
+                    : nil,
+                isDisabled: isSaving
             )
 
             VStack(alignment: .leading, spacing: 4) {
-                Toggle("Move data to the new location", isOn: $moveData)
+                Toggle(.Sheets.setLocationMoveDataToggle, isOn: $moveData)
                     .disabled(isSaving)
                 Text(moveCaption)
                     .font(.caption)
@@ -57,7 +63,7 @@ struct SetLocationSheet: View {
             }
 
             if isNoOp {
-                Text("Already at this location.")
+                Text(.Sheets.setLocationAlreadyThereMessage)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -70,20 +76,18 @@ struct SetLocationSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
-                Spacer()
-                Button("Cancel") { isPresented = false }
-                    .keyboardShortcut(.cancelAction)
-                Button(isSaving ? "Applying…" : "Apply") {
-                    Task { await apply() }
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(!canApply)
-                .keyboardShortcut(.defaultAction)
-            }
+            SheetButtonRow(
+                .Sheets.setLocationApplyButton,
+                busyTitle: .Sheets.setLocationApplyingButton,
+                isBusy: isSaving,
+                canConfirm: canApply,
+                onCancel: { isPresented = false },
+                onConfirm: { Task { await apply() } }
+            )
         }
         .padding(20)
         .frame(width: 460)
+        .interactiveDismissDisabled(isSaving)
         .onAppear {
             let folders = store.list.torrents.filter { ids.contains($0.id) }.map(\.downloadFolder)
             currentFolders = folders
@@ -95,20 +99,14 @@ struct SetLocationSheet: View {
         }
     }
 
-    private var subtitle: String {
-        if isMixed {
-            let torrents = ids.count == 1 ? "1 torrent" : "\(ids.count) torrents"
-            return "\(torrents) selected · in \(distinctCount) different folders"
-        }
-        return ids.count == 1 ? "1 torrent selected" : "\(ids.count) torrents selected"
+    private var subtitle: LocalizedStringResource {
+        isMixed
+            ? .Sheets.setLocationSubtitleMixed(torrents: ids.count, folders: distinctCount)
+            : .Sheets.setLocationSubtitle(count: ids.count)
     }
 
-    private var moveCaption: String {
-        if moveData {
-            return "Transmission moves the existing files for you."
-        }
-        return
-            "Only use this if you already moved the files yourself (e.g. via SSH) — otherwise the torrents will error."
+    private var moveCaption: LocalizedStringResource {
+        moveData ? .Sheets.setLocationMoveDataCaption : .Sheets.setLocationKeepDataCaption
     }
 
     private var resolvedLocation: String {
@@ -138,18 +136,20 @@ struct SetLocationSheet: View {
         isSaving = true
         defer { isSaving = false }
         saveError = nil
-        let succeeded = await store.actions.setLocation(ids, location: resolvedLocation, move: moveData)
-        if succeeded {
+        do {
+            try await store.actions.setLocation(ids, location: resolvedLocation, move: moveData)
             isPresented = false
-        } else {
-            saveError = store.lastActionError?.localizedDescription ?? "Failed to set location."
+        } catch {
+            saveError = error.localizedDescription
         }
     }
 }
 
+#if DEBUG
 #Preview("Set Location") {
-    SetLocationSheet(isPresented: .constant(true), ids: [2], serverName: "Home NAS")
+    SetLocationSheet(isPresented: .constant(true), ids: [2])
         .environment(previewTorrentStore)
         .environment(TagColorStore())
         .frame(width: 460)
 }
+#endif

@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Synchronization
 import Testing
@@ -244,6 +248,98 @@ struct URLSessionTransmissionClientTests {
         #expect(authorization == expected)
     }
 
+    @Test("only poll requests carry the short timeout")
+    func requestTimeout() async throws {
+        let host = "request-timeout.test"
+        let recorded = Mutex<TimeInterval>(0)
+        StubURLProtocol.register(host: host) { request in
+            recorded.withLock { $0 = request.timeoutInterval }
+            return (
+                makeHTTPResponse(url: request.url!, statusCode: 200),
+                Data(#"{"result":"success","arguments":{"torrents":[]}}"#.utf8)
+            )
+        }
+        let client = makeClient(host: host)
+
+        _ = try await client.torrentGet(fields: ["id"], ids: nil)
+        #expect(recorded.withLock { $0 } == 10)
+
+        _ = try await client.torrentAdd(TorrentAddArguments(filename: "magnet:?xt=test"))
+        #expect(recorded.withLock { $0 } == URLRequest(url: URL(filePath: "/")).timeoutInterval)
+    }
+
+    @Test("a 404 surfaces as .http and keeps the body out of the message")
+    func notFound() async throws {
+        let host = "not-found.test"
+        let body = Data("<html>Wrong RPC path</html>".utf8)
+        StubURLProtocol.register(host: host) { request in
+            (makeHTTPResponse(url: request.url!, statusCode: 404), body)
+        }
+
+        do {
+            _ = try await makeClient(host: host).sessionGet()
+            Issue.record("Expected an http error")
+        } catch {
+            guard case .http(let status, let detail) = error else {
+                Issue.record("Expected .http, got \(error)")
+                return
+            }
+            #expect(status == 404)
+            #expect(detail.contains("Wrong RPC path"))
+        }
+    }
+
+    @Test("a 500 surfaces as .http")
+    func serverFault() async throws {
+        let host = "server-fault.test"
+        StubURLProtocol.register(host: host) { request in
+            (makeHTTPResponse(url: request.url!, statusCode: 500), Data("upstream failed".utf8))
+        }
+
+        do {
+            _ = try await makeClient(host: host).sessionGet()
+            Issue.record("Expected an http error")
+        } catch {
+            guard case .http(let status, let detail) = error else {
+                Issue.record("Expected .http, got \(error)")
+                return
+            }
+            #expect(status == 500)
+            #expect(detail == "upstream failed")
+        }
+    }
+
+    @Test("a mutation reply without arguments is still a success")
+    func mutationWithoutArguments() async throws {
+        let host = "mutation-no-arguments.test"
+        StubURLProtocol.register(host: host) { request in
+            (
+                makeHTTPResponse(url: request.url!, statusCode: 200),
+                Data(#"{"result":"success"}"#.utf8)
+            )
+        }
+
+        try await makeClient(host: host).torrentAction("torrent-start", ids: [1])
+    }
+
+    @Test("a typed reply without arguments is a decoding error")
+    func typedReplyWithoutArguments() async throws {
+        let host = "typed-no-arguments.test"
+        StubURLProtocol.register(host: host) { request in
+            (
+                makeHTTPResponse(url: request.url!, statusCode: 200),
+                Data(#"{"result":"success"}"#.utf8)
+            )
+        }
+
+        await #expect {
+            _ = try await makeClient(host: host).sessionGet()
+        } throws: { error in
+            guard case TransmissionError.decoding = error else { return false }
+            return true
+        }
+    }
+
     @Test("sessionGet throws decoding error on malformed JSON")
     func malformedJSON() async throws {
         let host = "malformed.test"
@@ -288,14 +384,8 @@ struct URLSessionTransmissionClientTests {
             )
         }
 
-        do {
-            _ = try await makeClient(host: host).sessionGet()
-            Issue.record("Expected a serverError")
-        } catch {
-            guard case .serverError = error else {
-                Issue.record("Expected .serverError, got \(error)")
-                return
-            }
+        await #expect(throws: TransmissionError.sessionConflict) {
+            try await makeClient(host: host).sessionGet()
         }
         #expect(recorded.withLock { $0 } == 2)
     }

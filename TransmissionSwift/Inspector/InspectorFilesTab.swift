@@ -1,7 +1,14 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import SwiftUI
 import TransmissionCore
+
+#if DEBUG
 import TransmissionTestSupport
+#endif
 
 /// Per-file selection and bandwidth priority. Mutations dispatch through the
 /// store; the service broadcasts a fresh snapshot, which flows back in via
@@ -15,107 +22,134 @@ struct InspectorFilesTab: View {
     @State private var selectedFiles: Set<TorrentFile.ID> = []
     @State private var sortKey: FileSortKey = .name
     @State private var sortAscending: Bool = true
+    @State private var sortedFiles: [TorrentFile] = []
+    @State private var sizeColumnWidth: CGFloat = 60
+    @FocusState private var listFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             headerRow
             Divider()
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(sortedFiles) { file in
-                        FileRow(
-                            file: file,
-                            sizeColumnWidth: sizeColumnWidth,
-                            wanted: wantedBinding(for: file),
-                            priority: priorityBinding(for: file),
-                            actionsEnabled: store.actionsEnabled
-                        )
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .background(rowBackground(for: file))
-                        .onTapGesture {
-                            toggleSelection(file.id)
-                        }
-                        .contextMenu {
-                            mappingMenu(for: file)
-                        }
-                    }
+            Table(sortedFiles, selection: $selectedFiles) {
+                TableColumn(Text(verbatim: "")) { file in
+                    FileRow(
+                        file: file,
+                        sizeColumnWidth: sizeColumnWidth,
+                        wanted: wantedBinding(for: file),
+                        priority: priorityBinding(for: file),
+                        actionsEnabled: store.actionsEnabled,
+                        isSelected: selectedFiles.contains(file.id)
+                    )
+                    .contextMenu { fileMenu(for: file) }
                 }
+            }
+            .tableStyle(.inset(alternatesRowBackgrounds: true))
+            .tableColumnHeaders(.hidden)
+            // The torrents table is a raw NSTableView: it stays the window's key
+            // view, so without SwiftUI focus this table's selection draws grey
+            // and arrows move the torrent selection. Focus on click only, never
+            // on appear, so selecting a torrent does not pull focus here.
+            .focused($listFocused)
+            .simultaneousGesture(TapGesture().onEnded { listFocused = true })
+            .onKeyPress(.space) {
+                guard !selectedFiles.isEmpty else { return .ignored }
+                let wanted = torrent.files.first { selectedFiles.contains($0.id) }?.wanted ?? true
+                setWanted(!wanted, for: Array(selectedFiles))
+                return .handled
             }
             .accessibilityIdentifier("inspector.files.list")
         }
+        .onChange(of: torrent.files, initial: true) { _, _ in rebuildFileCache() }
+        .onChange(of: sortKey) { _, _ in rebuildFileCache() }
+        .onChange(of: sortAscending) { _, _ in rebuildFileCache() }
     }
 
-    /// Header row with one sort chip per key. The active chip shows the current
-    /// direction; clicking it again flips ascending/descending.
+    /// One "Sort By" menu, like Finder's for a list too narrow for column
+    /// headers: pick a key, then a direction. Picking a key resets the
+    /// direction to that key's natural one (largest and most complete first).
     private var headerRow: some View {
-        HStack(spacing: 2) {
-            ForEach(FileSortKey.allCases) { key in
-                sortButton(for: key)
-            }
+        HStack {
+            Text(.Inspector.filesFileCount(count: torrent.files.count))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
             Spacer()
+            Menu {
+                Picker(.Inspector.filesSortByPicker, selection: sortKeyBinding) {
+                    ForEach(FileSortKey.allCases) { key in
+                        Text(key.displayLabel).tag(key)
+                    }
+                }
+                .pickerStyle(.inline)
+                Picker(.Inspector.filesOrderPicker, selection: $sortAscending) {
+                    Text(.Inspector.filesOrderAscending).tag(true)
+                    Text(.Inspector.filesOrderDescending).tag(false)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text(sortKey.menuTitle)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .fixedSize()
+            .help(.Inspector.filesSortHelp)
+            .accessibilityIdentifier("inspector.files.sort")
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
     }
 
-    private func sortButton(for key: FileSortKey) -> some View {
-        let isActive = key == sortKey
-        return Button {
-            if isActive {
-                sortAscending.toggle()
-            } else {
+    private var sortKeyBinding: Binding<FileSortKey> {
+        Binding(
+            get: { sortKey },
+            set: { key in
                 sortKey = key
                 sortAscending = key.defaultAscending
+            })
+    }
+
+    private func rebuildFileCache() {
+        sortedFiles = torrent.files.sorted { isOrderedBefore($0, $1) }
+        sizeColumnWidth = Self.sizeColumnWidth(for: torrent.files)
+    }
+
+    private func setWanted(_ wanted: Bool, for ids: [TorrentFile.ID]) {
+        Task {
+            await store.actions.setFilesWanted(torrent.id, fileIDs: ids, wanted: wanted)
+        }
+    }
+
+    private func setPriority(_ choice: FilePriorityChoice, for ids: [TorrentFile.ID]) {
+        Task {
+            if let priority = choice.priority {
+                await store.actions.setFilesWanted(torrent.id, fileIDs: ids, wanted: true)
+                await store.actions.setFilePriority(torrent.id, fileIDs: ids, priority: priority)
+            } else {
+                await store.actions.setFilesWanted(torrent.id, fileIDs: ids, wanted: false)
             }
-        } label: {
-            HStack(spacing: 3) {
-                Text(key.displayLabel)
-                if isActive {
-                    Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
-                        .font(.caption2)
+        }
+    }
+
+    @ViewBuilder
+    private func fileMenu(for file: TorrentFile) -> some View {
+        let ids = fileTargetIDs(selected: selectedFiles, clicked: file.id)
+        Button(.Inspector.filesDownloadSelectedMenuItem) { setWanted(true, for: ids) }
+            .disabled(!store.actionsEnabled)
+        Button(.Inspector.filesSkipSelectedMenuItem) { setWanted(false, for: ids) }
+            .disabled(!store.actionsEnabled)
+        Menu(.Inspector.filesPriorityMenu) {
+            ForEach(FilePriorityChoice.allCases, id: \.self) { choice in
+                Button {
+                    setPriority(choice, for: ids)
+                } label: {
+                    Label(choice.displayLabel, systemImage: choice.systemImage)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(isActive ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
         }
-        .buttonStyle(.plain)
-        .help(
-            isActive
-                ? "\(key.displayLabel) \(sortAscending ? "ascending" : "descending")" : "Sort by \(key.displayLabel)")
-    }
-
-    private var sortedFiles: [TorrentFile] {
-        torrent.files.sorted { isOrderedBefore($0, $1) }
-    }
-
-    /// Zebra only on real rows (no phantom stripes), using the native stripe
-    /// colour so it adapts to light/dark mode. Selected rows get the standard
-    /// selection fill instead.
-    private func rowBackground(for file: TorrentFile) -> Color {
-        if selectedFiles.contains(file.id) {
-            return Color(nsColor: .selectedContentBackgroundColor)
-        }
-        guard !file.id.isMultiple(of: 2) else { return .clear }
-        return Color(nsColor: NSColor.alternatingContentBackgroundColors[1])
-    }
-
-    /// Click selects just this file; ⌘-click toggles it in/out of the selection.
-    private func toggleSelection(_ id: TorrentFile.ID) {
-        if NSEvent.modifierFlags.contains(.command) {
-            if selectedFiles.contains(id) {
-                selectedFiles.remove(id)
-            } else {
-                selectedFiles.insert(id)
-            }
-        } else {
-            selectedFiles = [id]
-        }
+        .disabled(!store.actionsEnabled)
+        Divider()
+        mappingMenu(for: file)
     }
 
     @ViewBuilder
@@ -123,7 +157,7 @@ struct InspectorFilesTab: View {
         let profile = profileStore.activeProfile
         let mappings = profile.map { mappingStore.mappings(for: $0) } ?? []
         if mappings.isEmpty {
-            Button("No file mappings configured") {}.disabled(true)
+            Button(.Inspector.filesNoMappingsMenuItem) {}.disabled(true)
         } else {
             ForEach(mappings) { mapping in
                 Button {
@@ -136,7 +170,8 @@ struct InspectorFilesTab: View {
                 } label: {
                     Label(
                         mapping.action == .finder
-                            ? "Reveal in \(mapping.name)" : "Open with \(mapping.name)",
+                            ? .Inspector.filesRevealInMenuItem(name: mapping.name)
+                            : .Inspector.filesOpenWithMenuItem(name: mapping.name),
                         systemImage: mapping.action == .finder ? "folder" : "arrow.up.right.square")
                 }
                 .disabled(!store.actionsEnabled)
@@ -162,10 +197,11 @@ struct InspectorFilesTab: View {
 
     /// Width of the widest size string, so the size column and its trailing
     /// progress bar stay aligned across rows regardless of the values shown.
-    private var sizeColumnWidth: CGFloat {
+    /// Computed when the file list changes, not on every body pass.
+    private static func sizeColumnWidth(for files: [TorrentFile]) -> CGFloat {
         let font = NSFont.monospacedDigitSystemFont(
             ofSize: NSFont.systemFontSize(for: .small), weight: .regular)
-        let widths = torrent.files.map { file in
+        let widths = files.map { file in
             (ColumnFormatters.humanizedSize(file.size) as NSString).size(
                 withAttributes: [.font: font]).width
         }
@@ -173,33 +209,21 @@ struct InspectorFilesTab: View {
     }
 
     private func wantedBinding(for file: TorrentFile) -> Binding<Bool> {
-        Binding(
-            get: { file.wanted },
-            set: { wanted in
-                Task { await store.actions.setFilesWanted(torrent.id, fileIDs: [file.id], wanted: wanted) }
-            }
-        )
+        Binding(get: { file.wanted }, set: { setWanted($0, for: [file.id]) })
     }
 
     private func priorityBinding(for file: TorrentFile) -> Binding<FilePriorityChoice> {
-        Binding(
-            get: { FilePriorityChoice(file: file) },
-            set: { choice in
-                Task {
-                    if let priority = choice.priority {
-                        if !file.wanted {
-                            await store.actions.setFilesWanted(
-                                torrent.id, fileIDs: [file.id], wanted: true)
-                        }
-                        await store.actions.setFilePriority(
-                            torrent.id, fileIDs: [file.id], priority: priority)
-                    } else {
-                        await store.actions.setFilesWanted(torrent.id, fileIDs: [file.id], wanted: false)
-                    }
-                }
-            }
-        )
+        Binding(get: { FilePriorityChoice(file: file) }, set: { setPriority($0, for: [file.id]) })
     }
+}
+
+/// Which files a context-menu action targets: the whole selection when the
+/// clicked row is part of it, otherwise just that row. Pure so the bulk-target
+/// rule is testable without a window.
+nonisolated func fileTargetIDs(
+    selected: Set<TorrentFile.ID>, clicked: TorrentFile.ID
+) -> [TorrentFile.ID] {
+    selected.contains(clicked) ? Array(selected) : [clicked]
 }
 
 /// One file: checkbox + name + priority capsule on the first line, size +
@@ -210,85 +234,50 @@ private struct FileRow: View {
     @Binding var wanted: Bool
     @Binding var priority: FilePriorityChoice
     let actionsEnabled: Bool
+    let isSelected: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: 7) {
-                Toggle("Download", isOn: $wanted)
+                Toggle(.Inspector.filesDownloadToggle, isOn: $wanted)
                     .toggleStyle(.checkbox)
                     .labelsHidden()
-                    .accessibilityLabel("Download \(file.displayName)")
+                    .accessibilityLabel(.Inspector.filesDownloadFileLabel(path: file.displayName))
                     .disabled(!actionsEnabled)
+                    .focusable(false)
                     .padding(.top, 2)
                 Text(file.displayName)
                     .font(.callout.monospaced())
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .foregroundStyle(
+                        isSelected ? Color(nsColor: .selectedTextColor) : Color.primary)
                 Spacer(minLength: 8)
-                priorityControl
-                    .padding(.top, 1)
+                FilePriorityPicker(
+                    choice: $priority,
+                    isEnabled: actionsEnabled,
+                    label: .Inspector.filesFilePriorityLabel(path: file.displayName)
+                )
+                .focusable(false)
+                .padding(.top, 1)
             }
 
             HStack(spacing: 8) {
                 Text(ColumnFormatters.humanizedSize(file.size))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(
+                        isSelected
+                            ? Color(nsColor: .selectedTextColor).opacity(0.8)
+                            : Color.secondary
+                    )
                     .frame(width: sizeColumnWidth, alignment: .trailing)
                 ProgressBar(
                     value: file.progress,
-                    status: file.progress >= 1 ? .seeding : .downloading)
+                    tint: (file.progress >= 1 ? TorrentStatus.seeding : .downloading).displayColor)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var priorityControl: some View {
-        // A native `Menu` label only ever shows one image and strips extra
-        // chrome, so stacking a coloured glyph *and* a separate badge inside
-        // it is unreliable. Bake the whole interior (glyph + circular `⇅`
-        // badge) into a single `ImageRenderer`-produced `NSImage` — layout is
-        // fully under our control, so nothing can overlap — and hand that one
-        // image to a native `Menu`. The native `.button` style supplies the
-        // rounded-rect chrome, the click, and hover/pressed states.
-        // The glyph is drawn into a fixed-size slot so the baked image (and
-        // therefore the button) stays the same width no matter which priority
-        // glyph is shown — otherwise the chip would wobble on every change.
-        let renderer = ImageRenderer(
-            content:
-                HStack(spacing: 4) {
-                    Image(systemName: priority.systemImage)
-                        .font(.callout)
-                        .foregroundStyle(priority.displayColor)
-                    ZStack {
-                        Circle().fill(Color(nsColor: .tertiarySystemFill))
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(width: 14, height: 14)
-                }
-        )
-        renderer.scale = 2
-        let chip = renderer.nsImage ?? NSImage()
-
-        return Menu {
-            ForEach(FilePriorityChoice.allCases, id: \.self) { choice in
-                Button {
-                    priority = choice
-                } label: {
-                    Label(choice.displayLabel, systemImage: choice.systemImage)
-                }
-            }
-        } label: {
-            Image(nsImage: chip)
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .allowsHitTesting(actionsEnabled)
-        .accessibilityLabel("Priority for \(file.displayName)")
-        .frame(width: 32, height: 18)
-        .padding(.trailing, 5)
     }
 }
 
@@ -301,10 +290,19 @@ private enum FileSortKey: CaseIterable, Identifiable {
 
     var displayLabel: String {
         switch self {
-        case .name: return "Name"
-        case .size: return "Size"
-        case .priority: return "Prio"
-        case .progress: return "%"
+        case .name: return String(localized: .Inspector.filesSortKeyName)
+        case .size: return String(localized: .Inspector.filesSortKeySize)
+        case .priority: return String(localized: .Inspector.filesSortKeyPriority)
+        case .progress: return String(localized: .Inspector.filesSortKeyProgress)
+        }
+    }
+
+    var menuTitle: LocalizedStringResource {
+        switch self {
+        case .name: .Inspector.filesSortMenuName
+        case .size: .Inspector.filesSortMenuSize
+        case .priority: .Inspector.filesSortMenuPriority
+        case .progress: .Inspector.filesSortMenuProgress
         }
     }
 
@@ -316,70 +314,7 @@ private enum FileSortKey: CaseIterable, Identifiable {
     }
 }
 
-/// The Priority popup folds "don't download" into the priority choice, like
-/// Transmission's own UI: High / Normal / Low / Skip.
-private enum FilePriorityChoice: CaseIterable, Hashable {
-    case high, normal, low, skip
-
-    init(file: TorrentFile) {
-        guard file.wanted else {
-            self = .skip
-            return
-        }
-        switch file.priority {
-        case .high: self = .high
-        case .normal: self = .normal
-        case .low: self = .low
-        }
-    }
-
-    var priority: TorrentPriority? {
-        switch self {
-        case .high: return .high
-        case .normal: return .normal
-        case .low: return .low
-        case .skip: return nil
-        }
-    }
-
-    var displayLabel: String {
-        switch self {
-        case .high: return "High"
-        case .normal: return "Normal"
-        case .low: return "Low"
-        case .skip: return "Skip"
-        }
-    }
-
-    /// Mirrors the torrent table's priority glyphs (TorrentPriority.systemImage);
-    /// Skip (don't download) gets its own slash glyph.
-    var systemImage: String {
-        switch self {
-        case .high, .normal, .low: return priority!.systemImage
-        case .skip: return "slash.circle"
-        }
-    }
-
-    var displayColor: Color {
-        switch self {
-        case .high: return .orange
-        case .normal: return .gray
-        case .low: return .blue
-        case .skip: return .red
-        }
-    }
-
-    /// High > Normal > Low > Skip, for sorting.
-    var sortRank: Int {
-        switch self {
-        case .high: return 0
-        case .normal: return 1
-        case .low: return 2
-        case .skip: return 3
-        }
-    }
-}
-
+#if DEBUG
 #Preview {
     InspectorFilesTab(torrent: Torrent.samples[4])
         .environment(TorrentStore(service: MockTorrentService()))
@@ -392,3 +327,4 @@ private enum FilePriorityChoice: CaseIterable, Hashable {
         )
         .frame(width: 322, height: 400)
 }
+#endif

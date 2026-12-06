@@ -1,4 +1,7 @@
-import CZlib
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import os
 
@@ -19,6 +22,10 @@ public struct GeoIPServiceConfiguration: Sendable {
     public static let defaultDownloadTimeout: TimeInterval = 60
     /// Don't retry a failed or pending check more than once an hour.
     public static let defaultMinimumRetryInterval: TimeInterval = 60 * 60
+    /// A new month's file 404s until DB-IP publishes it, and the cached older
+    /// release would otherwise make every hourly check look due. Retry that
+    /// case at most once a day.
+    static let missingReleaseRetryInterval: TimeInterval = 24 * 60 * 60
 
     public var downloadTimeout: TimeInterval = Self.defaultDownloadTimeout
     public var minimumRetryInterval: TimeInterval = Self.defaultMinimumRetryInterval
@@ -39,11 +46,11 @@ public actor GeoIPService {
     private struct CacheMeta: Codable {
         /// The `YYYY-MM` release the cached file came from — which may be the
         /// previous month, if the current month wasn't published yet.
-        var downloadedRelease: String?
-        var lastSuccess: Date?
-        var lastAttempt: Date?
-        var etag: String?
-        var lastModified: String?
+        var downloadedRelease: String? = nil
+        var lastSuccess: Date? = nil
+        var lastAttempt: Date? = nil
+        var etag: String? = nil
+        var lastModified: String? = nil
     }
 
     private enum DownloadResult {
@@ -57,6 +64,8 @@ public actor GeoIPService {
     private var frequency: GeoIPRefreshFrequency
     private var index: CountryIndex?
     private var loadTask: Task<CountryIndex?, Never>?
+    private var hasCheckedThisLaunch = false
+    private var lastCheck: Date?
 
     public init(
         cacheDirectory: URL,
@@ -83,7 +92,16 @@ public actor GeoIPService {
     }
 
     private func ensureIndex() async -> CountryIndex? {
-        if let index { return index }
+        if let index {
+            guard isRefreshDue else { return index }
+            // Reload only when the refresh replaced the file; a 304 keeps the
+            // parsed index. A replacement that fails to parse also keeps it,
+            // so one bad download can't disable flags for the whole process.
+            if await refreshCacheIfNeeded(), let loaded = await load() {
+                self.index = loaded
+            }
+            if let loaded = self.index { return loaded }
+        }
         if let loadTask { return await loadTask.value }
         let task = Task { await load() }
         loadTask = task
@@ -93,6 +111,14 @@ public actor GeoIPService {
         return result
     }
 
+    /// `.onStartup` is a once-per-process check; every other cadence re-checks
+    /// after the retry floor so a long-running app still picks up new releases.
+    private var isRefreshDue: Bool {
+        if frequency == .onStartup { return !hasCheckedThisLaunch }
+        guard let lastCheck else { return true }
+        return Date().timeIntervalSince(lastCheck) >= configuration.minimumRetryInterval
+    }
+
     private func load() async -> CountryIndex? {
         await refreshCacheIfNeeded()
         let url = compressedDatabaseURL
@@ -100,16 +126,35 @@ public actor GeoIPService {
             logger.warning("GeoIP database unavailable; peer flags disabled")
             return nil
         }
-        guard let csv = Self.readGzip(at: url) else {
-            logger.error("Failed to decompress GeoIP database at \(url.path, privacy: .public)")
+        guard let index = CountryIndex(gzipAt: url) else {
+            logger.error(
+                "GeoIP database at \(url.path, privacy: .public) is unreadable; discarding it")
+            discardCachedDatabase()
             return nil
         }
-        logger.info("Parsing GeoIP database (\(csv.utf8.count) bytes)")
-        return CountryIndex(csv: csv)
+        logger.info(
+            "Parsed GeoIP database from \(url.lastPathComponent, privacy: .public) (\(index.rowCount) rows)"
+        )
+        return index
     }
 
-    private func refreshCacheIfNeeded() async {
+    /// Removes a database that parsed to nothing, keeping the retry floor so a
+    /// server that keeps answering with an error page isn't hammered. The next
+    /// due check downloads unconditionally because the cached meta is gone.
+    private func discardCachedDatabase() {
+        try? FileManager.default.removeItem(at: compressedDatabaseURL)
+        writeMeta(CacheMeta(lastAttempt: Date()))
+    }
+
+    /// Returns true when a new database file was written, so the parsed index
+    /// must be rebuilt.
+    @discardableResult
+    private func refreshCacheIfNeeded() async -> Bool {
         let now = Date()
+        // Mark the check before the first await so a concurrent lookup returns
+        // the current index instead of starting a second download.
+        hasCheckedThisLaunch = true
+        lastCheck = now
         let meta = readMeta()
         let currentMonth = Self.month(offset: 0)
         let hasFile = FileManager.default.fileExists(atPath: compressedDatabaseURL.path)
@@ -124,7 +169,7 @@ public actor GeoIPService {
                 now: now,
                 minimumRetryInterval: configuration.minimumRetryInterval
             )
-        else { return }
+        else { return false }
 
         // The current month's file 404s until DB-IP publishes it early in the
         // month, so fall back to the previous one.
@@ -147,7 +192,7 @@ public actor GeoIPService {
                     lastModified: meta?.lastModified
                 ))
             logger.warning("GeoIP database download failed (current and previous month)")
-            return
+            return false
         }
 
         switch hit.result {
@@ -162,6 +207,7 @@ public actor GeoIPService {
                     lastModified: lastModified
                 ))
             logger.info("GeoIP database updated for \(hit.month, privacy: .public)")
+            return true
         case .notModified:
             writeMeta(
                 CacheMeta(
@@ -172,6 +218,7 @@ public actor GeoIPService {
                     lastModified: meta?.lastModified
                 ))
             logger.info("GeoIP database unchanged for \(hit.month, privacy: .public)")
+            return false
         }
     }
 
@@ -201,7 +248,8 @@ public actor GeoIPService {
     }
 
     /// Whether to hit the network now. A missing cache, or a cached file from an
-    /// older release, is always due once the one-hour retry floor has passed;
+    /// older release, is due once the retry floor has passed (one hour
+    /// normally, one day while waiting for the current month's release);
     /// otherwise the user's frequency decides. Internal for testing.
     static func needsDownload(
         hasFile: Bool,
@@ -214,7 +262,14 @@ public actor GeoIPService {
         minimumRetryInterval: TimeInterval = GeoIPServiceConfiguration.defaultMinimumRetryInterval,
         calendar: Calendar = .current
     ) -> Bool {
-        if let lastAttempt, now.timeIntervalSince(lastAttempt) < minimumRetryInterval {
+        // A cached file from an older release means the current month's file
+        // isn't published yet. Keep re-checking, but no more than once a day
+        // instead of on every hourly service check.
+        let retryFloor =
+            hasFile && downloadedRelease != nil && downloadedRelease != currentMonth
+            ? max(minimumRetryInterval, GeoIPServiceConfiguration.missingReleaseRetryInterval)
+            : minimumRetryInterval
+        if let lastAttempt, now.timeIntervalSince(lastAttempt) < retryFloor {
             return false
         }
         guard hasFile, let downloadedRelease else { return true }
@@ -250,20 +305,5 @@ public actor GeoIPService {
         let date = calendar.date(byAdding: .month, value: offset, to: Date()) ?? Date()
         let parts = calendar.dateComponents([.year, .month], from: date)
         return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
-    }
-
-    /// Streams the gzip file through zlib into one string. ~30 MB decompressed
-    /// for the full database, parsed off the main actor.
-    private static func readGzip(at url: URL) -> String? {
-        guard let file = gzopen(url.path, "rb") else { return nil }
-        defer { _ = gzclose(file) }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 1 << 16)
-        while true {
-            let read = gzread(file, &buffer, UInt32(buffer.count))
-            guard read > 0 else { break }
-            data.append(contentsOf: buffer[0..<Int(read)])
-        }
-        return String(decoding: data, as: UTF8.self)
     }
 }

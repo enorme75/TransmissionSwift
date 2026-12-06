@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 
 public enum TableColumn: String, CaseIterable, Identifiable, Hashable, Sendable, Codable {
@@ -45,7 +49,9 @@ public enum TableColumn: String, CaseIterable, Identifiable, Hashable, Sendable,
 extension TableColumn {
     public func comparator(order: SortOrder) -> KeyPathComparator<Torrent> {
         switch self {
-        case .name: return KeyPathComparator(\Torrent.name, order: order)
+        case .name:
+            return KeyPathComparator(
+                \Torrent.name, comparator: String.Comparator.localizedStandard, order: order)
         case .size: return KeyPathComparator(\Torrent.size, order: order)
         case .progress: return KeyPathComparator(\Torrent.progress, order: order)
         case .downloadSpeed: return KeyPathComparator(\Torrent.downloadSpeed, order: order)
@@ -64,7 +70,7 @@ extension TableColumn {
         case .label: return KeyPathComparator(\Torrent.labelSortKey, order: order)
         case .priority: return KeyPathComparator(\Torrent.priority.rawValue, order: order)
         case .status: return KeyPathComparator(\Torrent.status.rawValue, order: order)
-        case .errorMessage: return KeyPathComparator(\Torrent.errorMessageSortKey, order: order)
+        case .errorMessage: return KeyPathComparator(\Torrent.errorSortKey, order: order)
         case .pieces: return KeyPathComparator(\Torrent.havePieces, order: order)
         case .downloadFolder: return KeyPathComparator(\Torrent.downloadFolder, order: order)
         case .hash: return KeyPathComparator(\Torrent.hash, order: order)

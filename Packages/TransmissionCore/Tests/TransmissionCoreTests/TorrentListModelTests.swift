@@ -1,18 +1,12 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 import TransmissionTestSupport
 
 @testable import TransmissionCore
-
-/// An in-memory `TablePreferencesStoring` so the sort tests never touch the
-/// shared `UserDefaults` (isolated, repeatable).
-private final class InMemoryTablePreferencesStore: TablePreferencesStoring, @unchecked Sendable {
-    var tablePreferences: TablePreferences
-
-    init(_ initial: TablePreferences = TablePreferences()) {
-        self.tablePreferences = initial
-    }
-}
 
 /// Direct tests for `TorrentListModel` — no service, no coordinator, no global
 /// state. Exercises the list state machine in isolation: the `setTorrents`
@@ -41,6 +35,31 @@ struct TorrentListModelTests {
         #expect(model.selectedTorrentIDs == [fixtures[0].id])
     }
 
+    @Test("selection start/stop availability follows selection and status")
+    func selectionStartStop() {
+        var running = MockFixtures.torrents()[0]
+        running.id = 1
+        running.activity = .downloading
+        var stopped = running
+        stopped.id = 2
+        stopped.activity = .stopped
+        let model = loaded([running, stopped])
+
+        #expect(model.selectionStartStop == StartStopAvailability(canStart: false, canStop: false))
+
+        model.selectedTorrentIDs = [1]
+        #expect(model.selectionStartStop == StartStopAvailability(canStart: false, canStop: true))
+
+        model.selectedTorrentIDs = [1, 2]
+        #expect(model.selectionStartStop == StartStopAvailability(canStart: true, canStop: true))
+
+        // A poll that stops the selected torrent updates it without a reselect.
+        running.activity = .stopped
+        model.selectedTorrentIDs = [1]
+        model.setTorrents([running, stopped])
+        #expect(model.selectionStartStop == StartStopAvailability(canStart: true, canStop: false))
+    }
+
     @Test("an empty snapshot preserves the selection (reconnect must not wipe it)")
     func emptySnapshotKeepsSelection() {
         let fixtures = MockFixtures.torrents()
@@ -53,13 +72,41 @@ struct TorrentListModelTests {
         #expect(model.visibleTorrents.isEmpty)
     }
 
+    @Test("re-applying an identical snapshot keeps the derived rows")
+    func identicalSnapshotIsNoOp() {
+        let fixtures = MockFixtures.torrents()
+        let model = loaded(fixtures)
+        model.setStatusFilter(.downloading)
+        let visible = model.visibleTorrents
+
+        model.setTorrents(fixtures)
+
+        #expect(model.visibleTorrents == visible)
+        #expect(model.facets.statusCounts[.downloading] == visible.count)
+    }
+
+    @Test("the Active count follows peer counters without a status change")
+    func activeCountFollowsPeers() {
+        var torrents = MockFixtures.torrents()
+        torrents[0].peersSendingToUs = 0
+        torrents[0].peersGettingFromUs = 0
+        torrents[0].webseedsSendingToUs = 0
+        let model = loaded(torrents)
+        let before = model.facets.statusCounts[.active] ?? 0
+
+        torrents[0].peersSendingToUs = 1
+        model.setTorrents(torrents)
+
+        #expect((model.facets.statusCounts[.active] ?? 0) == before + 1)
+    }
+
     @Test("a status filter narrows the visible rows")
     func statusFilter() {
         let model = loaded()
         model.setStatusFilter(.downloading)
 
         #expect(!model.visibleTorrents.isEmpty)
-        #expect(model.visibleTorrents.allSatisfy { $0.status == .downloading })
+        #expect(model.visibleTorrents.allSatisfy { $0.activity == .downloading })
     }
 
     @Test("search is a case-insensitive name substring")

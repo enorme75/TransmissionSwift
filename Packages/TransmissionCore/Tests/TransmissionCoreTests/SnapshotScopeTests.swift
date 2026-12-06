@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Testing
 
@@ -73,5 +77,19 @@ struct SnapshotScopeTests {
         let wires = [makeWire(id: 1), makeWire(id: 2)]
         let result = SnapshotScope.apply(to: wires, visibleOrder: [99, 1], maxTorrents: nil)
         #expect(result.map(\.id) == [1])
+    }
+
+    @Test("requestIDs is nil only when the capture is unscoped")
+    func requestIDsUnscoped() {
+        #expect(SnapshotScope.requestIDs(visibleOrder: nil, maxTorrents: nil) == nil)
+        #expect(SnapshotScope.requestIDs(visibleOrder: nil, maxTorrents: 10) == nil)
+    }
+
+    @Test("requestIDs keeps the visible order and applies the cap")
+    func requestIDsScoped() {
+        #expect(SnapshotScope.requestIDs(visibleOrder: [3, 1, 2], maxTorrents: nil) == [3, 1, 2])
+        #expect(SnapshotScope.requestIDs(visibleOrder: [3, 1, 2], maxTorrents: 2) == [3, 1])
+        // Zero means no cap, matching apply().
+        #expect(SnapshotScope.requestIDs(visibleOrder: [3, 1, 2], maxTorrents: 0) == [3, 1, 2])
     }
 }

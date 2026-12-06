@@ -1,16 +1,24 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import OSLog
 import TransmissionRPC
 
 private let logger = Logger(subsystem: "net.jvacek.TransmissionSwift", category: "core")
 
-public actor RPCTorrentService: TorrentService {
+public actor RPCTorrentService: TorrentService, PollHealthReporting {
     private let client: any TransmissionClient
     private let pollingInterval: @Sendable () -> TimeInterval
     /// Interval for the daemon's changed set between full polls; clamped to
     /// `pollingInterval` so the incremental path can't be slower than the base.
     private let incrementalPollingInterval: @Sendable () -> TimeInterval
+    /// Failed-poll backoff. Injected so tests do not wait out the real cap.
+    private let retryDelayProvider: @Sendable (Int) -> TimeInterval
     private var continuation: AsyncThrowingStream<[Torrent], Error>.Continuation?
+    private var healthContinuation: AsyncStream<PollHealth>.Continuation?
+    private var lastHealth: PollHealth?
     private var pollTask: Task<Void, Never>?
     /// The sleep between ticks, kept so a polling-preference change can cut it
     /// short instead of waiting out the old interval.
@@ -40,11 +48,15 @@ public actor RPCTorrentService: TorrentService {
             let v = UserDefaults.standard.double(
                 forKey: PreferenceKeys.incrementalPollingIntervalSeconds)
             return v > 0 ? v : PollingIntervals.defaultIncremental
+        },
+        retryDelayProvider: @escaping @Sendable (Int) -> TimeInterval = {
+            RPCTorrentService.retryDelay(afterFailures: $0)
         }
     ) {
         self.client = client
         self.pollingInterval = pollingInterval
         self.incrementalPollingInterval = incrementalPollingInterval
+        self.retryDelayProvider = retryDelayProvider
     }
 
     public func torrentsStream() async -> AsyncThrowingStream<[Torrent], Error> {
@@ -54,7 +66,10 @@ public actor RPCTorrentService: TorrentService {
         // A new stream means a new connection; the snapshot belongs to the old
         // one, so start with a full poll.
         snapshot.reset()
-        let (stream, cont) = AsyncThrowingStream<[Torrent], Error>.makeStream()
+        let (stream, cont) = AsyncThrowingStream<[Torrent], Error>.makeStream(
+            // Only the latest snapshot matters: an unbounded buffer would queue
+            // whole torrent lists while the main actor is busy.
+            bufferingPolicy: .bufferingNewest(1))
         self.continuation = cont
         // The loop owns the stream it was started for. A cancelled predecessor
         // finishing must not finish the stream that replaced it.
@@ -63,6 +78,23 @@ public actor RPCTorrentService: TorrentService {
         // Cancelling the consumer's for-await must cancel the unstructured poll task.
         cont.onTermination = { [task] _ in task.cancel() }
         return stream
+    }
+
+    /// Starts a fresh health stream, replacing any previous one. The store
+    /// consumes it to show "reconnecting" while the poll loop retries.
+    public func pollHealth() async -> AsyncStream<PollHealth> {
+        healthContinuation?.finish()
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: PollHealth.self, bufferingPolicy: .bufferingNewest(1))
+        healthContinuation = continuation
+        lastHealth = nil
+        return stream
+    }
+
+    private func reportHealth(_ health: PollHealth) {
+        guard health != lastHealth else { return }
+        lastHealth = health
+        healthContinuation?.yield(health)
     }
 
     /// Fetches free space and caches the full `SessionInfo` as a side effect.
@@ -106,6 +138,7 @@ public actor RPCTorrentService: TorrentService {
         }
         defer { NotificationCenter.default.removeObserver(waker) }
 
+        var hasConnected = false
         while !Task.isCancelled {
             let base = pollingInterval()
             let incremental = PollingIntervals.clampedIncremental(
@@ -124,29 +157,46 @@ public actor RPCTorrentService: TorrentService {
                 guard !Task.isCancelled else { break }
                 if generation == snapshotGeneration {
                     let fresh = resp.torrents.map { Torrent(wire: $0) }
-                    if fullDue {
-                        snapshot.applyFull(fresh, at: Date())
-                    } else {
-                        snapshot.applyChanges(fresh, removed: resp.removed ?? [])
+                    let removed = resp.removed ?? []
+                    // An incremental response with nothing changed carries no
+                    // new state; re-yielding the whole list only churns the
+                    // main actor and the table.
+                    if Self.shouldEmit(
+                        fullPoll: fullDue, changed: fresh.count, removed: removed.count)
+                    {
+                        if fullDue {
+                            snapshot.applyFull(fresh, at: Date())
+                        } else {
+                            snapshot.applyChanges(fresh, removed: removed)
+                        }
+                        stream.yield(snapshot.torrents)
                     }
-                    stream.yield(snapshot.torrents)
                 }
                 consecutiveFailures = 0
+                hasConnected = true
+                reportHealth(.ok)
             } catch {
                 logger.error("Poll error: \(error)")
                 consecutiveFailures += 1
-                if Self.failureDecision(for: error, consecutiveFailures: consecutiveFailures)
-                    == .stop
-                {
+                reportHealth(.failing)
+                // Once connected, only an auth failure or a malformed URL is
+                // terminal: a daemon restart, sleep/wake, or network handover
+                // retries forever so the stream recovers on its own. A server
+                // that never answered gets a few tries, so a wrong address
+                // surfaces an error instead of "connecting" forever.
+                if Self.isFatal(error) || (!hasConnected && consecutiveFailures >= 3) {
                     stream.finish(throwing: error)
                     return
                 }
                 failed = true
             }
-            // Retries keep the old full-list cadence: at the incremental
-            // interval three attempts would give a restarting daemon ~3s.
-            await sleep(failed ? max(incremental, Self.retryDelay) : incremental)
+            await sleep(
+                failed
+                    ? max(incremental, retryDelayProvider(consecutiveFailures))
+                    : incremental)
         }
+        // The health stream is left alone: a cancelled loop exits after
+        // `pollHealth()` may already have installed its successor's.
         stream.finish()
     }
 
@@ -170,29 +220,30 @@ public actor RPCTorrentService: TorrentService {
         pollSleep?.cancel()
     }
 
-    /// Whether a failed poll retries or ends the stream.
-    enum PollFailure: Equatable {
-        case retry
-        case stop
+    /// Whether a poll response carries anything new for the UI. A full poll
+    /// always does (it reconciles membership and order); an incremental one only
+    /// when the daemon reported a changed or removed torrent.
+    static func shouldEmit(fullPoll: Bool, changed: Int, removed: Int) -> Bool {
+        fullPoll || changed > 0 || removed > 0
     }
 
-    /// How long a failed poll waits before retrying.
-    private static let retryDelay: TimeInterval = 5
-
-    /// Fatal errors end the stream at once; anything else gets three attempts.
-    static func failureDecision(for error: TransmissionError, consecutiveFailures: Int)
-        -> PollFailure
-    {
-        if isFatal(error) || consecutiveFailures >= 3 {
-            return .stop
-        }
-        return .retry
+    /// How long a failed poll waits before retrying: 5s, then 10s from the
+    /// second failure onward. A LAN daemon either answers quickly or is
+    /// restarting, so a short fixed cap recovers sooner than an exponential
+    /// backoff.
+    @usableFromInline static func retryDelay(afterFailures failures: Int) -> TimeInterval {
+        min(5 * Double(failures), 10)
     }
 
-    private static func isFatal(_ error: TransmissionError) -> Bool {
+    /// Whether a failed poll ends the stream for good, even after a connection.
+    static func isFatal(_ error: TransmissionError) -> Bool {
         switch error {
         case .unauthorized:
             return true
+        case .http(let status, _):
+            // A persistent 409 arrives as `.sessionConflict`, not here.
+            // Timeouts and rate limits are worth retrying.
+            return (400...499).contains(status) && status != 408 && status != 429
         case .network(let urlError):
             return urlError.code == .badURL || urlError.code == .unsupportedURL
         default:
@@ -301,14 +352,13 @@ public actor RPCTorrentService: TorrentService {
         guard let session = await sessionWarmingCache() else {
             logger.warning(
                 "setLabels skipped — session unknown (cannot verify rpc-version); ids=\(ids, privacy: .public)")
-            throw TransmissionError.serverError("Cannot verify whether the daemon supports labels (session-get failed)")
+            throw TorrentServiceError.featureSupportUnknown(.labels)
         }
         guard session.rpcVersion >= 17 else {
             logger.warning(
                 "setLabels skipped — daemon rpc-version \(session.rpcVersion) < 17 does not support labels; ids=\(ids, privacy: .public)"
             )
-            throw TransmissionError.serverError(
-                "This daemon (rpc-version \(session.rpcVersion)) does not support labels")
+            throw TorrentServiceError.featureUnsupported(.labels, rpcVersion: session.rpcVersion)
         }
         logger.debug("setLabels: ids=\(ids, privacy: .public) labels=\(labels, privacy: .public)")
         var args = TorrentSetArguments(ids: ids)
@@ -322,12 +372,10 @@ public actor RPCTorrentService: TorrentService {
         // Like labels, trackerList is rpc-version 17 (Transmission 4.0). An older
         // daemon would silently ignore the key, so fail loudly instead.
         guard let session = await sessionWarmingCache() else {
-            throw TransmissionError.serverError(
-                "Cannot verify whether the daemon supports editing trackers (session-get failed)")
+            throw TorrentServiceError.featureSupportUnknown(.trackerEditing)
         }
         guard session.rpcVersion >= 17 else {
-            throw TransmissionError.serverError(
-                "This daemon (rpc-version \(session.rpcVersion)) does not support editing trackers")
+            throw TorrentServiceError.featureUnsupported(.trackerEditing, rpcVersion: session.rpcVersion)
         }
         var args = TorrentSetArguments(ids: [id])
         args.trackerList = list
@@ -403,24 +451,27 @@ public actor RPCTorrentService: TorrentService {
         let fields = TorrentGetResponse.listFields + TorrentGetResponse.inspectorFields
         let resp = try await client.torrentGet(fields: fields, ids: .list([id]))
         guard let wire = resp.torrents.first else {
-            throw TransmissionError.serverError("No torrent returned for id \(id)")
+            throw TorrentServiceError.torrentNotFound(id)
         }
         return Torrent(wire: wire)
     }
 
     public func add(
         fileURL: URL?,
-        magnetURL: String?,
+        linkURL: String?,
         destination: String,
         labels: [String],
         priority: TorrentPriority,
-        startWhenAdded: Bool
+        startWhenAdded: Bool,
+        files: [TorrentAddFile]
     ) async throws {
         let filename: String?
         let metainfo: String?
 
-        if let magnetURL {
-            filename = magnetURL
+        if let linkURL {
+            // Magnet links and http(s) URLs both go in `filename`; the daemon
+            // fetches the latter itself, so the app never downloads the file.
+            filename = linkURL
             metainfo = nil
         } else if let fileURL {
             // URLs from SwiftUI's `.fileImporter` are security-scoped; reading
@@ -428,7 +479,17 @@ public actor RPCTorrentService: TorrentService {
             // ("you don't have permission to view it"), even outside the sandbox.
             let scoped = fileURL.startAccessingSecurityScopedResource()
             defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
+            // Check before reading so an oversized file is never loaded or
+            // base64-expanded into the request body.
+            if let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                size > TorrentMetainfoReader.maximumSize
+            {
+                throw TorrentAddError.fileTooLarge
+            }
             let data = try Data(contentsOf: fileURL)
+            guard data.count <= TorrentMetainfoReader.maximumSize else {
+                throw TorrentAddError.fileTooLarge
+            }
             metainfo = data.base64EncodedString()
             filename = nil
         } else {
@@ -449,21 +510,26 @@ public actor RPCTorrentService: TorrentService {
             // fresh service (App Intents) can't silently drop the labels; if the
             // session can't be read we fail rather than add without them.
             guard let session = await sessionWarmingCache() else {
-                throw TransmissionError.serverError(
-                    "Cannot verify whether the daemon supports labels (session-get failed)")
+                throw TorrentServiceError.featureSupportUnknown(.labels)
             }
             wireLabels = session.rpcVersion >= 17 ? labels : nil
         } else {
             wireLabels = nil
         }
 
+        let fileSelection = TorrentAddFileSelection(files: files)
         let args = TorrentAddArguments(
             filename: filename,
             metainfo: metainfo,
             downloadDir: destination.isEmpty ? nil : destination,
             paused: !startWhenAdded,
             bandwidthPriority: bandwidthPriority,
-            labels: wireLabels
+            labels: wireLabels,
+            filesWanted: fileSelection.filesWanted,
+            filesUnwanted: fileSelection.filesUnwanted,
+            priorityHigh: fileSelection.priorityHigh,
+            priorityNormal: fileSelection.priorityNormal,
+            priorityLow: fileSelection.priorityLow
         )
         let response = try await client.torrentAdd(args)
         if let dup = response.torrentDuplicate {
@@ -474,11 +540,12 @@ public actor RPCTorrentService: TorrentService {
 
     // MARK: - Snapshot capture
 
-    public func captureRawSnapshot() async throws -> SnapshotFile {
+    public func captureRawSnapshot(ids: [Torrent.ID]?) async throws -> SnapshotFile {
         // The union of list + inspector fields: the snapshot is wire-shaped, so
         // replay decodes through the exact same path as a live poll.
         let fields = TorrentGetResponse.listFields + TorrentGetResponse.inspectorFields
-        let response = try await client.torrentGet(fields: fields, ids: nil)
+        let response = try await client.torrentGet(
+            fields: fields, ids: ids.map(TorrentIDs.list))
         let session = try await client.sessionGet()
         return SnapshotFile(
             version: snapshotFormatVersion,

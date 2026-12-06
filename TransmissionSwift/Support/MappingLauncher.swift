@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 
 /// The sandbox-aware plumbing behind an `OpenMapping`: revealing a URL in
@@ -32,13 +36,16 @@ enum MappingLauncher {
             if NSWorkspace.shared.open(url) {
                 completion(.opened)
             } else {
-                completion(.failed(message: "No app handles \(url.scheme ?? "this") links."))
+                completion(
+                    .failed(
+                        message: url.scheme.map { String(localized: .Support.openMappingNoAppForScheme(scheme: $0)) }
+                            ?? String(localized: .Support.openMappingNoAppForLink)))
             }
             return
         }
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
         else {
-            completion(.failed(message: "Could not find the app for “\(bundleID)”."))
+            completion(.failed(message: String(localized: .Support.openMappingAppNotFound(bundleID: bundleID))))
             return
         }
         NSWorkspace.shared.open(

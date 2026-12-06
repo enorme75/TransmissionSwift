@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import OSLog
 
@@ -28,6 +32,11 @@ public struct Credentials: Sendable, Equatable {
 /// whenever ours is missing or stale, and we must retry exactly once.
 public actor URLSessionTransmissionClient: TransmissionClient {
     private static let sessionIdHeader = "X-Transmission-Session-Id"
+    /// A wedged daemon or a half-open VPN must not hold the single poll loop
+    /// for URLSession's 60-second default. Other calls keep that default: a
+    /// large `torrent-add` or a `torrent-remove` with data can take longer.
+    private static let pollTimeout: TimeInterval = 10
+    private static let pollMethods: Set<String> = ["torrent-get", "session-get", "session-stats"]
 
     private let rpcURL: URL
     private let credentials: Credentials?
@@ -105,6 +114,8 @@ public actor URLSessionTransmissionClient: TransmissionClient {
         let arguments: Arguments?
     }
 
+    /// Used only on the error path to tell a daemon-reported failure from a
+    /// response shape we could not decode.
     private struct RPCResultOnly: Decodable {
         let result: String
     }
@@ -126,13 +137,26 @@ public actor URLSessionTransmissionClient: TransmissionClient {
         method: String,
         arguments: Arguments
     ) async throws(TransmissionError) {
-        let _: VoidReply = try await send(method: method, arguments: arguments)
+        let _: VoidReply? = try await request(method: method, arguments: arguments)
     }
 
+    /// Sends an RPC whose reply must carry typed arguments.
     private func send<Arguments: Encodable, Reply: Decodable>(
         method: String,
         arguments: Arguments
     ) async throws(TransmissionError) -> Reply {
+        guard let reply: Reply = try await request(method: method, arguments: arguments) else {
+            throw .decoding("Response for \(method) is missing the arguments object")
+        }
+        return reply
+    }
+
+    /// The spec makes a reply's `arguments` optional (mutation replies have
+    /// none), so this returns nil when it's absent and the caller decides.
+    private func request<Arguments: Encodable, Reply: Decodable>(
+        method: String,
+        arguments: Arguments
+    ) async throws(TransmissionError) -> Reply? {
         let body: Data
         do {
             body = try JSONEncoder().encode(RPCRequest(method: method, arguments: arguments))
@@ -140,16 +164,16 @@ public actor URLSessionTransmissionClient: TransmissionClient {
             throw .decoding("Failed to encode request for \(method): \(error)")
         }
 
-        var (data, response) = try await perform(body: body)
+        var (data, response) = try await perform(method: method, body: body)
 
         // Stale or missing session ID: adopt the one the daemon offers, retry once.
         if response.statusCode == 409 {
             guard let freshId = response.value(forHTTPHeaderField: Self.sessionIdHeader) else {
-                throw .serverError("409 Conflict without a \(Self.sessionIdHeader) header")
+                throw .invalidResponse(detail: "409 Conflict without a \(Self.sessionIdHeader) header")
             }
             logger.debug("409 handshake: adopted fresh session ID, retrying once")
             sessionId = freshId
-            (data, response) = try await perform(body: body)
+            (data, response) = try await perform(method: method, body: body)
         }
 
         switch response.statusCode {
@@ -158,36 +182,44 @@ public actor URLSessionTransmissionClient: TransmissionClient {
         case 401:
             throw .unauthorized
         case 409:
-            throw .serverError("Session ID handshake failed: still 409 after refresh")
+            throw .sessionConflict
         default:
-            // Include what the server actually sent — proxies and login pages
-            // answer with HTML that explains a lot more than the status code.
-            throw .serverError("HTTP \(response.statusCode): \(Self.snippet(data, limit: 300))")
+            let body = Self.snippet(data, limit: 300)
+            logger.error(
+                "✗ HTTP \(response.statusCode) from \(self.rpcURL.absoluteString, privacy: .public): \(body, privacy: .public)"
+            )
+            throw .http(status: response.statusCode, body: body)
         }
 
-        // Check the daemon's verdict before decoding the typed arguments, so a
-        // daemon-reported error surfaces as serverError, not a decoding failure.
+        // One decode on the happy path: the envelope carries both the daemon's
+        // verdict and the typed arguments. A typed decode failure falls back to
+        // the result-only shape so a daemon-reported error still wins over a
+        // shape mismatch.
         do {
-            let verdict = try JSONDecoder().decode(RPCResultOnly.self, from: data)
-            guard verdict.result == "success" else {
-                throw TransmissionError.serverError(verdict.result)
-            }
             let envelope = try JSONDecoder().decode(RPCResponse<Reply>.self, from: data)
-            guard let reply = envelope.arguments else {
-                throw TransmissionError.decoding("Response for \(method) is missing the arguments object")
+            guard envelope.result == "success" else {
+                throw TransmissionError.serverError(envelope.result)
             }
-            return reply
+            return envelope.arguments
         } catch let error as TransmissionError {
             throw error
         } catch {
-            throw .decoding("\(error) — body was: \(Self.snippet(data, limit: 300))")
+            if let verdict = try? JSONDecoder().decode(RPCResultOnly.self, from: data),
+                verdict.result != "success"
+            {
+                throw .serverError(verdict.result)
+            }
+            throw .decoding("\(error). Response body: \(Self.snippet(data, limit: 300))")
         }
     }
 
-    private func perform(body: Data) async throws(TransmissionError) -> (Data, HTTPURLResponse) {
+    private func perform(method: String, body: Data) async throws(TransmissionError) -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: rpcURL)
         request.httpMethod = "POST"
         request.httpBody = body
+        if Self.pollMethods.contains(method) {
+            request.timeoutInterval = Self.pollTimeout
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let sessionId {
             request.setValue(sessionId, forHTTPHeaderField: Self.sessionIdHeader)
@@ -219,7 +251,7 @@ public actor URLSessionTransmissionClient: TransmissionClient {
             logger.error(
                 "✗ \(self.rpcURL.absoluteString, privacy: .public): non-HTTP response \(type(of: response), privacy: .public)"
             )
-            throw .serverError("Received a non-HTTP response")
+            throw .invalidResponse(detail: "Received a non-HTTP response")
         }
         logger.debug(
             "← HTTP \(httpResponse.statusCode) (\(data.count) bytes) from \(self.rpcURL.absoluteString, privacy: .public)"

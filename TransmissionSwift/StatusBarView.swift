@@ -1,10 +1,15 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import SwiftUI
 import TransmissionCore
 
 /// Bottom 28pt status bar, attached to the main window via `.safeAreaInset`.
-/// Wears `.regularMaterial` — never `.glassEffect`, since the status bar lives
-/// in the content layer, not the navigation layer. (LG: glass is for chrome.)
+/// No background or divider of its own: it sits on the window background, and
+/// the table's edge is the boundary. A soft scroll edge effect under it would
+/// need AppKit's split view accessory, which `NavigationSplitView` doesn't expose.
 struct StatusBarView: View {
     @Environment(TorrentStore.self) private var store
     @Environment(ServerProfileStore.self) private var profileStore
@@ -19,21 +24,26 @@ struct StatusBarView: View {
             supportButtons
             switch store.connection {
             case .connecting:
-                let name = profileStore.activeProfile?.label ?? "server"
-                Text("Connecting to \(name)…")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                Group {
+                    if let name = profileStore.activeProfile?.label {
+                        Text(.App.statusBarConnectingToServer(name: name))
+                    } else {
+                        Text(.App.statusBarConnecting)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
                 Spacer(minLength: 8)
             case .awaitingKeychain:
-                Text("Waiting for keychain access…")
+                Text(.App.statusBarAwaitingKeychain)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Spacer(minLength: 8)
             case .disconnected:
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
-                Text("Disconnected")
-                    .foregroundStyle(.red)
+                Text(.App.statusBarDisconnected)
+                    .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
             case .connected:
                 leftCluster
@@ -46,9 +56,8 @@ struct StatusBarView: View {
         .font(.callout)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
         .onAppear { updateDockBadge() }
+        .onDisappear { NSApp.dockTile.badgeLabel = "" }
         .onChange(of: activeCount) { _, _ in updateDockBadge() }
         .onChange(of: badgeAppIcon) { _, _ in updateDockBadge() }
     }
@@ -74,7 +83,7 @@ struct StatusBarView: View {
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
-        .help("Report a bug on GitHub")
+        .help(.App.statusBarReportBugHelp)
         .foregroundStyle(Color(NSColor.secondaryLabelColor))
         .accessibilityIdentifier("statusBar.reportBug")
     }
@@ -89,7 +98,7 @@ struct StatusBarView: View {
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
-        .help("Support TransmissionSwift")
+        .help(.App.statusBarDonateHelp)
         .foregroundStyle(.pink)
         .accessibilityIdentifier("statusBar.donate")
     }
@@ -103,16 +112,23 @@ struct StatusBarView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .help("Server statistics")
+            .help(.App.statusBarServerStatsHelp)
             .foregroundStyle(Color(NSColor.secondaryLabelColor))
             .accessibilityIdentifier("statusBar.serverStats")
             .popover(isPresented: $showServerStats, arrowEdge: .bottom) {
                 ServerStatsPopoverView()
             }
-            Text("\(store.list.torrents.count) torrents · \(activeCount) active")
+            Text(.App.statusBarTorrentSummary(torrents: store.list.torrents.count, active: activeCount))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .accessibilityIdentifier("statusBar.count")
+            if store.isReconnecting {
+                Label(.App.statusBarReconnectingLabel, systemImage: "arrow.triangle.2.circlepath")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .help(.App.statusBarReconnectingHelp)
+                    .accessibilityIdentifier("statusBar.reconnecting")
+            }
         }
     }
 
@@ -127,7 +143,7 @@ struct StatusBarView: View {
             }
             .buttonStyle(.borderless)
             .disabled(!store.actionsEnabled)
-            .help("Alternative speed limits")
+            .help(.App.statusBarAltSpeedHelp)
             .foregroundStyle(
                 store.session.isAlternativeSpeedEnabled
                     ? Color(NSColor.controlAccentColor) : Color(NSColor.secondaryLabelColor)
@@ -137,26 +153,30 @@ struct StatusBarView: View {
                 Button {
                     Task { await store.session.refreshFreeSpace() }
                 } label: {
-                    Label(ColumnFormatters.humanizedSize(freeSpace) + " free", systemImage: "internaldrive")
-                        .foregroundStyle(.secondary)
+                    Label(
+                        .App.statusBarFreeSpace(size: ColumnFormatters.humanizedSize(freeSpace)),
+                        systemImage: "internaldrive"
+                    )
+                    .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .help("Click to refresh free space")
+                .help(.App.statusBarFreeSpaceHelp)
             }
-            Text("Ratio \(overallRatio, format: .number.precision(.fractionLength(2)))")
+            Text(.App.statusBarRatio(ratio: (overallRatio).formatted(.number.precision(.fractionLength(2)))))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
     }
 
     private func speedLabel(total: Int64, systemImage: String, color: Color, capKBps: Int?) -> some View {
-        HStack(spacing: 3) {
+        // The cap is caption-size; a centred stack would float it above the speed.
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
             Image(systemName: systemImage)
                 .foregroundStyle(color)
             Text(ColumnFormatters.humanizedSpeed(total))
                 .foregroundStyle(color)
             if let capKBps, capKBps > 0 {
-                Text("(\(ColumnFormatters.humanizedSpeed(Int64(capKBps) * 1024)))")
+                Text(verbatim: "(\(ColumnFormatters.humanizedSpeed(Int64(capKBps) * 1024)))")
                     .foregroundStyle(.secondary)
                     .font(.caption)
             }
@@ -184,7 +204,9 @@ struct StatusBarView: View {
     }
 
     /// Mirrors the active-torrent count onto the Dock icon when the
-    /// "Badge app icon" pref is on; cleared otherwise.
+    /// "Badge app icon" pref is on; cleared otherwise. The status bar is the
+    /// badge's only owner: it exists exactly while a server's list is shown,
+    /// and clears the badge when it goes away.
     private func updateDockBadge() {
         NSApp.dockTile.badgeLabel = (badgeAppIcon && activeCount > 0) ? "\(activeCount)" : ""
     }

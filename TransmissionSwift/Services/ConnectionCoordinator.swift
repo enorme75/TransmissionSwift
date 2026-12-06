@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import Foundation
 import Observation
 import TransmissionCore
@@ -73,18 +77,25 @@ final class ConnectionCoordinator {
             case .failure:
                 // A locked Keychain or cancelled prompt must not look like a
                 // wrong password, which is what connecting blank would produce.
-                store.setConnectionFailed(
-                    reason: "Couldn't read the saved password from the Keychain.")
+                store.setConnectionFailed(reason: String(localized: .App.connectionKeychainReadFailed))
                 return
             }
         }
         guard let service = makeService(profile, credentials) else {
-            store.setConnectionFailed(reason: "Invalid server URL")
+            store.setConnectionFailed(reason: String(localized: .App.connectionInvalidServerURL))
             return
         }
         store.connect(service: service)
         environment?.setConnected(service, for: profile)
         connectedProfileID = profile.id
+    }
+
+    /// Stop polling and forget the current daemon. Used when no server profile
+    /// remains, so the app does not keep talking to a removed server.
+    func disconnect() {
+        store.disconnect(reason: String(localized: .App.connectionNoServerConfigured))
+        environment?.clearConnection()
+        connectedProfileID = nil
     }
 
     /// Stop sharing the live service with App Intents once the app drops the

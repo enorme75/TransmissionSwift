@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 //
 //  TransmissionSwiftUITests.swift
 //  TransmissionSwiftUITests
@@ -5,6 +9,7 @@
 //  Created by Jonas Vacek on 10/06/2026.
 //
 
+import AppKit
 import XCTest
 
 final class TransmissionSwiftUITests: XCTestCase {
@@ -31,7 +36,7 @@ final class TransmissionSwiftUITests: XCTestCase {
 
         // Host defaults to localhost and port to 9091; only credentials needed.
         let username = app.textFields["addServer.username"]
-        XCTAssertTrue(username.waitForExistence(timeout: 5))
+        XCTAssertTrue(username.waitUntilExists(timeout: 5))
         username.click()
         username.typeText("dev")
 
@@ -42,7 +47,7 @@ final class TransmissionSwiftUITests: XCTestCase {
         app.buttons["addServer.save"].click()
 
         let testButton = app.buttons["server.testConnection"]
-        XCTAssertTrue(testButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(testButton.waitUntilExists(timeout: 5))
         testButton.click()
 
         // SwiftUI surfaces the Label's text as the element's value, not its label.
@@ -51,11 +56,12 @@ final class TransmissionSwiftUITests: XCTestCase {
                 format: "label BEGINSWITH %@ OR value BEGINSWITH %@",
                 "Connected to Transmission", "Connected to Transmission")
         ).firstMatch
-        XCTAssertTrue(connected.waitForExistence(timeout: 10), "Expected the daemon version to render")
+        XCTAssertTrue(connected.waitUntilExists(timeout: 10), "Expected the daemon version to render")
     }
 
     /// Golden path: the torrents table (raw NSTableView since the
-    /// nstableview-migration) renders rows. Boots the app on a committed
+    /// nstableview-migration) renders rows, laid out between the toolbar and
+    /// the status bar, under the snapshot's server name. Boots the app on a committed
     /// snapshot fixture (mirrors `MockFixtures`, the design-handoff sample set)
     /// so the test runs anywhere — CI included — with no daemon and no
     /// dependence on the developer's ~/Downloads.
@@ -72,23 +78,21 @@ final class TransmissionSwiftUITests: XCTestCase {
             throw XCTSkip("Missing committed snapshot fixture")
         }
 
-        let app = XCUIApplication()
-        app.launchArguments = ["--snapshot", fixture.path]
-        app.launch()
+        let app = snapshotApp(fixture)
 
         let table = app.tables["torrents.table"]
         XCTAssertTrue(
-            table.waitForExistence(timeout: 15),
+            table.waitUntilExists(timeout: 15),
             "Expected the torrents table to appear in the main window")
         XCTAssertTrue(
-            table.cells.firstMatch.waitForExistence(timeout: 10),
+            table.cells.firstMatch.waitUntilExists(timeout: 10),
             "Expected snapshot data to populate at least one table row")
 
         // Replay takes its server name from the file's `source.serverName`, so
-        // test fixtures show a friendly title instead of "Snapshot — <file>".
+        // test fixtures show a friendly title instead of "Snapshot: <file>".
         XCTAssertTrue(
             app.windows.matching(NSPredicate(format: "title == %@", "My remote server"))
-                .firstMatch.waitForExistence(timeout: 10),
+                .firstMatch.waitUntilExists(timeout: 10),
             "Expected the snapshot's server name in the window title")
 
         // The fixture's first torrent must have decoded through the wire mapping.
@@ -96,12 +100,424 @@ final class TransmissionSwiftUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@", "Ubuntu 24.04.2 Desktop")
         ).firstMatch
         XCTAssertTrue(
-            firstRow.waitForExistence(timeout: 5),
+            firstRow.waitUntilExists(timeout: 5),
             "Expected a known fixture torrent name to render")
+
+        // The table runs under the toolbar (so its header blends in) but must
+        // still inset its rows below it, and it must stop above the status bar.
+        let firstCell = table.cells.firstMatch
+        let statusBar = app.staticTexts["statusBar.count"]
+        XCTAssertTrue(statusBar.waitUntilExists(timeout: 5))
+        let toolbar = app.toolbars.firstMatch
+        XCTAssertTrue(toolbar.waitUntilExists(timeout: 5))
+        XCTAssertGreaterThanOrEqual(
+            firstCell.frame.minY, toolbar.frame.maxY,
+            "Expected the first row to start below the toolbar, not under it")
+        // The table's own frame, not the last row: the fixture is too short
+        // for rows to reach the bottom, but the table fills its clip view.
+        XCTAssertLessThanOrEqual(
+            table.frame.maxY, statusBar.frame.minY + 1,
+            "Expected the table to stop above the status bar, not run under it")
+
+        // The icon-only server switcher reads as the server's name.
+        let switcher = app.descendants(matching: .any)
+            .matching(identifier: "toolbar.serverSwitcher").firstMatch
+        XCTAssertTrue(switcher.waitUntilExists(timeout: 5))
+        // The same `.accessibilityLabel` lands in different attributes: macOS 26
+        // maps it to AXDescription (XCUITest's label) and leaves the symbol's
+        // name in the title; macOS 27 maps it to AXTitle and leaves the label
+        // empty. Assert the accessible name, whichever slot holds it.
+        let accessibleName = switcher.label.isEmpty ? switcher.title : switcher.label
+        XCTAssertEqual(
+            accessibleName, "My remote server",
+            "Expected the server switcher to read as the server name, not the symbol; "
+                + "got label '\(switcher.label)', title '\(switcher.title)'")
+    }
+
+    /// Daemon-free coverage for the menu bar commands: selection driving
+    /// enablement (the part that proves `Commands` observe the store), and the
+    /// ⌘⇧C copy shortcut. Snapshot replay is read-only, so mutations stay
+    /// disabled and Copy is the one action that works. Which actions each
+    /// state disables is `TorrentRowMenuTests`' job.
+    @MainActor
+    func testSnapshotTorrentMenuAndCopyShortcut() throws {
+        guard let fixture = fixtureURL() else {
+            throw XCTSkip("Missing committed snapshot fixture")
+        }
+
+        let pasteboard = NSPasteboard.general
+        // Text only: saved NSPasteboardItems stay bound to the pasteboard and
+        // can't be written back after clearContents.
+        let savedText = pasteboard.string(forType: .string)
+        defer {
+            pasteboard.clearContents()
+            if let savedText { pasteboard.setString(savedText, forType: .string) }
+        }
+
+        let app = snapshotApp(fixture)
+
+        let table = app.tables["torrents.table"]
+        XCTAssertTrue(table.waitUntilExists(timeout: 15))
+        let cell = table.cells.firstMatch
+        XCTAssertTrue(
+            cell.waitUntilExists(timeout: 10),
+            "Expected snapshot data to populate at least one table row")
+
+        let menuBar = app.menuBars.firstMatch
+        let torrentMenu = menuBar.menuBarItems["Torrent"]
+        XCTAssertTrue(torrentMenu.waitUntilExists(timeout: 5), "Expected a Torrent menu")
+
+        // Read-only replay: mutating commands are present but disabled.
+        torrentMenu.click()
+        let resume = app.menuItems["Resume"]
+        XCTAssertTrue(resume.waitUntilExists(timeout: 3))
+        XCTAssertFalse(resume.isEnabled)
+        XCTAssertFalse(app.menuItems["Start or Stop All"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+
+        // No selection: Copy Magnet Link is off as well.
+        let editMenu = menuBar.menuBarItems["Edit"]
+        editMenu.click()
+        let copyMagnet = app.menuItems["Copy Magnet Link"]
+        XCTAssertTrue(copyMagnet.waitUntilExists(timeout: 3))
+        XCTAssertFalse(copyMagnet.isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+
+        // Selecting a row flips it on, proving the commands track the selection.
+        cell.click()
+        editMenu.click()
+        XCTAssertTrue(copyMagnet.waitUntilExists(timeout: 3))
+        XCTAssertTrue(waitUntil { copyMagnet.isEnabled })
+        app.typeKey(.escape, modifierFlags: [])
+
+        // Mutations stay disabled even with a selection: replay is read-only.
+        torrentMenu.click()
+        XCTAssertTrue(waitUntil { !app.menuItems["Resume"].isEnabled })
+        app.typeKey(.escape, modifierFlags: [])
+
+        // The key equivalent itself, not just the menu item.
+        pasteboard.clearContents()
+        app.typeKey("c", modifierFlags: [.command, .shift])
+        XCTAssertTrue(
+            waitUntil { pasteboard.string(forType: .string)?.hasPrefix("magnet:?xt=urn:btih:") == true },
+            "Expected ⌘⇧C to copy a magnet link")
+        // The link's format is TorrentMagnetTests' job; here only the count matters.
+        let link = pasteboard.string(forType: .string) ?? ""
+        XCTAssertFalse(link.contains("\n"), "One selected row must copy exactly one link")
+    }
+
+    /// Daemon-free coverage for list-level commands: ⌘C copies the selected
+    /// torrent name through the table's responder-chain copy:, ⌘F focuses the
+    /// search field, and ⌘I / ⌃⌘S toggle the inspector and sidebar. The
+    /// inspector's state is read from the toolbar button, so this also proves
+    /// the button speaks like the View menu ("Show/Hide Inspector").
+    @MainActor
+    func testSnapshotCopyAndViewCommands() throws {
+        guard let fixture = fixtureURL() else {
+            throw XCTSkip("Missing committed snapshot fixture")
+        }
+
+        let pasteboard = NSPasteboard.general
+        // Text only: saved NSPasteboardItems stay bound to the pasteboard and
+        // can't be written back after clearContents.
+        let savedText = pasteboard.string(forType: .string)
+        defer {
+            pasteboard.clearContents()
+            if let savedText { pasteboard.setString(savedText, forType: .string) }
+        }
+
+        let app = snapshotApp(fixture)
+
+        let table = app.tables["torrents.table"]
+        XCTAssertTrue(table.waitUntilExists(timeout: 15))
+        let ubuntu = table.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Ubuntu 24.04.2 Desktop")
+        ).firstMatch
+        XCTAssertTrue(ubuntu.waitUntilExists(timeout: 10))
+        ubuntu.click()
+
+        // Copy is enabled by the table and delivers the torrent name.
+        let editMenu = app.menuBars.firstMatch.menuBarItems["Edit"]
+        editMenu.click()
+        let copy = app.menuItems["Copy"]
+        XCTAssertTrue(copy.waitUntilExists(timeout: 3))
+        XCTAssertTrue(waitUntil { copy.isEnabled }, "Expected Copy to enable with a row selected")
+        app.typeKey(.escape, modifierFlags: [])
+
+        pasteboard.clearContents()
+        app.typeKey("c", modifierFlags: .command)
+        XCTAssertTrue(waitUntil { pasteboard.string(forType: .string) != nil })
+        XCTAssertEqual(pasteboard.string(forType: .string), "Ubuntu 24.04.2 Desktop (amd64).iso")
+
+        // ⌘F lands in the search field.
+        app.typeKey("f", modifierFlags: .command)
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitUntilExists(timeout: 3))
+        app.typeText("ubuntu")
+        XCTAssertTrue(
+            waitUntil { (search.value as? String) == "ubuntu" },
+            "Expected ⌘F to focus the search field")
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(waitUntil { (search.value as? String ?? "").isEmpty })
+
+        // The View menu exposes both toggles.
+        app.menuBars.firstMatch.menuBarItems["View"].click()
+        XCTAssertTrue(app.menuItems["Enter Full Screen"].waitUntilExists(timeout: 3))
+        let inspectorItem =
+            app.menuItems["Show Inspector"].exists
+            ? app.menuItems["Show Inspector"] : app.menuItems["Hide Inspector"]
+        XCTAssertTrue(inspectorItem.exists, "Expected a Show/Hide Inspector item")
+        let sidebarItem =
+            app.menuItems["Show Sidebar"].exists
+            ? app.menuItems["Show Sidebar"] : app.menuItems["Hide Sidebar"]
+        XCTAssertTrue(sidebarItem.exists, "Expected a Show/Hide Sidebar item")
+        app.typeKey(.escape, modifierFlags: [])
+
+        // Read the state from the toggle's label: the tab picker sits in the
+        // toolbar and appears a moment after the pane does.
+        let toggle = app.buttons["toolbar.inspector"]
+        XCTAssertTrue(toggle.waitUntilExists(timeout: 3))
+        func inspectorVisible() -> Bool { toggle.label == "Hide Inspector" }
+        let inspectorWasVisible = inspectorVisible()
+        // The app owns this preference. If an assertion aborts the test, put
+        // the pane back through the same shortcut instead of leaving the
+        // developer's app toggled.
+        defer {
+            if inspectorVisible() != inspectorWasVisible {
+                app.typeKey("i", modifierFlags: .command)
+            }
+        }
+        app.typeKey("i", modifierFlags: .command)
+        XCTAssertTrue(waitUntil { inspectorVisible() != inspectorWasVisible })
+        app.typeKey("i", modifierFlags: .command)
+        XCTAssertTrue(waitUntil { inspectorVisible() == inspectorWasVisible })
+
+        let sidebar = app.descendants(matching: .any)
+            .matching(identifier: "sidebar.status.all").firstMatch
+        let sidebarWasVisible = sidebar.exists
+        defer {
+            if sidebar.exists != sidebarWasVisible {
+                app.typeKey("s", modifierFlags: [.command, .control])
+            }
+        }
+        app.typeKey("s", modifierFlags: [.command, .control])
+        XCTAssertTrue(waitUntil { sidebar.exists != sidebarWasVisible })
+        app.typeKey("s", modifierFlags: [.command, .control])
+        XCTAssertTrue(waitUntil { sidebar.exists == sidebarWasVisible })
+    }
+
+    /// Type-select is an AppKit delegate path: clicking a row then typing a
+    /// prefix must move the selection. The unit test covers the delegate return
+    /// value; this proves NSTableView actually consults it.
+    @MainActor
+    func testSnapshotTypeSelectJumpsToTorrent() throws {
+        guard let fixture = fixtureURL() else {
+            throw XCTSkip("Missing committed snapshot fixture")
+        }
+
+        let app = snapshotApp(fixture)
+        let table = app.tables["torrents.table"]
+        XCTAssertTrue(table.waitUntilExists(timeout: 15))
+        XCTAssertTrue(table.cells.firstMatch.waitUntilExists(timeout: 10))
+
+        // Focus the table, then type a prefix of a torrent that is not first.
+        table.cells.firstMatch.click()
+        app.typeText("debian")
+
+        // The name is on screen either way; only the row's selection proves the jump.
+        let debianRow = table.tableRows.containing(
+            NSPredicate(format: "label CONTAINS %@", "Debian 12.6")
+        ).firstMatch
+        XCTAssertTrue(debianRow.waitUntilExists(timeout: 5))
+        XCTAssertTrue(
+            waitUntil(timeout: 5) { debianRow.isSelected },
+            "Expected type-select to move the selection to Debian 12.6")
+    }
+
+    /// The Files tab end to end, on the fixture's seven-file Debian torrent:
+    /// - the inspector detail fetch and the list render every row;
+    /// - the Finder-style "Sort By" menu resorts the rows, starting at the
+    ///   key's natural direction (most complete first for Progress);
+    /// - clicking a file row hands keyboard focus to the list. SwiftUI kept the
+    ///   torrent table as the window's key view, so arrows moved the torrent
+    ///   selection while the files list drew a grey highlight.
+    @MainActor
+    func testSnapshotFilesTab() throws {
+        guard let fixture = fixtureURL() else {
+            throw XCTSkip("Missing committed snapshot fixture")
+        }
+
+        let app = snapshotApp(fixture)
+        let list = openDebianFiles(app)
+
+        XCTAssertTrue(
+            list.staticTexts["debian-12.6.0-amd64-netinst.iso"].waitUntilExists(timeout: 15),
+            "Expected the Debian torrent's file rows")
+        XCTAssertEqual(list.checkBoxes.count, 7)
+
+        // Name order puts the 4% DVD image first.
+        XCTAssertTrue(list.cells.element(boundBy: 0).staticTexts["4%"].exists)
+        let sort = app.descendants(matching: .any)
+            .matching(identifier: "inspector.files.sort").firstMatch
+        XCTAssertTrue(sort.waitUntilExists(timeout: 5))
+        sort.click()
+        app.menuItems["Progress"].click()
+        XCTAssertTrue(
+            waitUntil { list.cells.element(boundBy: 0).staticTexts["100%"].exists },
+            "Expected Progress to sort the most complete file first")
+        XCTAssertTrue(
+            waitUntil { sort.title == "Sort by Progress" },
+            "Expected the menu to name the active sort, got \(sort.title)")
+
+        list.cells.element(boundBy: 0).click()
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(
+            waitUntil { list.cells.element(boundBy: 1).isSelected },
+            "Expected Down to move the file selection, not the torrent selection")
+    }
+
+    /// Every Peers column fits the inspector's default width, so speeds never
+    /// sit off to the right behind a horizontal scroll.
+    @MainActor
+    func testSnapshotPeersTableFitsInspector() throws {
+        guard let fixture = fixtureURL() else {
+            throw XCTSkip("Missing committed snapshot fixture")
+        }
+
+        let app = snapshotApp(fixture)
+        openInspectorTab("Peers", of: "Ubuntu 24.04.2", in: app)
+
+        // SwiftUI exposes the Table as an outline.
+        let peers = app.outlines["inspector.peers.table"]
+        let firstRow = peers.outlineRows.firstMatch
+        XCTAssertTrue(firstRow.waitUntilExists(timeout: 5))
+        let lastCell = firstRow.cells.element(boundBy: firstRow.cells.count - 1)
+        XCTAssertLessThanOrEqual(
+            lastCell.frame.maxX, peers.frame.maxX + 1,
+            "Expected the last Peers column to fit inside the inspector")
+    }
+
+    /// Clicking a column header quickly must flip the sort on every click.
+    /// Clicks inside the double-click interval arrive with a click count of 2,
+    /// and AppKit used to route those to the table's `doubleAction` instead of
+    /// sorting, so every second fast click did nothing.
+    @MainActor
+    func testSnapshotHeaderFlipsSortOnEveryFastClick() throws {
+        guard let fixture = fixtureURL() else {
+            throw XCTSkip("Missing committed snapshot fixture")
+        }
+
+        let app = snapshotApp(fixture)
+        let table = app.tables["torrents.table"]
+        XCTAssertTrue(table.cells.firstMatch.waitUntilExists(timeout: 15))
+        let header = table.buttons["Size"]
+        XCTAssertTrue(header.waitUntilExists(timeout: 5))
+        // Click by coordinate. Under the toolbar the header reads as not
+        // hittable to XCUITest (AppKit hit-tests it fine), and element clicks
+        // then stop behaving like a real double click, hiding the bug.
+        let headerPoint = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        func topRow() -> String {
+            table.cells.element(boundBy: 0).staticTexts.firstMatch.label
+        }
+
+        headerPoint.click()
+        let firstTop = topRow()
+
+        headerPoint.click()
+        XCTAssertTrue(
+            waitUntil { topRow() != firstTop }, "Expected a slow second click to re-sort the rows")
+        let secondTop = topRow()
+
+        // Two fast clicks flip twice, landing back where they started. With
+        // the bug only the first flipped, leaving the rows in the first
+        // click's order.
+        headerPoint.doubleClick()
+        XCTAssertFalse(
+            waitUntil(timeout: 1) { topRow() != secondTop },
+            "Expected both clicks of a fast double click to re-sort the rows")
+    }
+
+    /// Launches the app on the committed snapshot fixture. State restoration is
+    /// switched off: a Preferences window left open by an earlier test would
+    /// cover the table and make rows unhittable. The window frame is pinned
+    /// too, since frame autosave ignores that switch: whatever an earlier
+    /// launch saved would otherwise come back.
+    @MainActor
+    private func snapshotApp(_ fixture: URL) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--snapshot", fixture.path, "-ApplePersistenceIgnoreState", "YES",
+            "-NSWindow Frame main", Self.pinnedWindowFrame(),
+        ]
+        // The toolbar holds a three-column window at about 1150pt, wider than
+        // the CI runners' 1024pt display, which pushes the inspector off-screen.
+        if let screen = NSScreen.main, screen.visibleFrame.width < 1200 {
+            app.launchArguments.append("--ui-test-hide-sidebar")
+        }
+        app.launch()
+        return app
+    }
+
+    /// Selects the torrent whose name contains `torrent` and switches the
+    /// inspector to `tab`. The inspector shows its tabs only with a selection,
+    /// and it is opened if an earlier run left it hidden.
+    @MainActor
+    private func openInspectorTab(_ tab: String, of torrent: String, in app: XCUIApplication) {
+        let table = app.tables["torrents.table"]
+        XCTAssertTrue(table.waitUntilExists(timeout: 15))
+        let row = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", torrent))
+            .firstMatch
+        XCTAssertTrue(row.waitUntilExists(timeout: 10), "Expected \(torrent) in the table")
+        row.click()
+
+        let tabs = app.descendants(matching: .any)
+            .matching(identifier: "inspector.tabs").firstMatch
+        if !tabs.waitUntilExists(timeout: 2) {
+            app.typeKey("i", modifierFlags: .command)
+        }
+        XCTAssertTrue(tabs.waitUntilExists(timeout: 5), "Expected the inspector")
+        let button = tabs.buttons[tab]
+        XCTAssertTrue(button.waitUntilExists(timeout: 3), "Expected the \(tab) tab")
+        button.click()
+    }
+
+    /// The fixture's Debian torrent has seven files, enough to sort and move through.
+    @MainActor
+    private func openDebianFiles(_ app: XCUIApplication) -> XCUIElement {
+        openInspectorTab("Files", of: "Debian 12.6", in: app)
+        let list = app.descendants(matching: .any)
+            .matching(identifier: "inspector.files.list").firstMatch
+        XCTAssertTrue(list.waitUntilExists(timeout: 5), "Expected the files list")
+        return list
+    }
+
+    /// A 1000×652 window at the main screen's visible origin, in the
+    /// `NSWindow Frame` autosave format (window rect, then screen rect).
+    private static func pinnedWindowFrame() -> String {
+        guard let screen = NSScreen.main else { return "0 0 1000 652 0 0 1000 652" }
+        let visible = screen.visibleFrame
+        let full = screen.frame
+        let values = [
+            visible.minX, visible.minY, min(1000, visible.width), min(652, visible.height),
+            full.minX, full.minY, full.width, full.height,
+        ]
+        return values.map { String(Int($0)) }.joined(separator: " ")
+    }
+
+    /// Polls the given condition, keeping menu state assertions honest while
+    /// SwiftUI commits the selection change.
+    private func waitUntil(timeout: TimeInterval = 3, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return condition()
     }
 
     /// `#filePath`-derived path (repo checkout layout) with a bundled-resource
-    /// fallback. The filesystem-synchronized UITests group also copies JSON
+    /// fallback. The filesystem-synchronised UITests group also copies JSON
     /// into the test bundle's Resources, so both work regardless of checkout
     /// location.
     private func fixtureURL() -> URL? {
@@ -112,5 +528,19 @@ final class TransmissionSwiftUITests: XCTestCase {
             Bundle(for: Self.self).url(forResource: "snapshot-10-torrents", withExtension: "json"),
         ]
         return candidates.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+extension XCUIElement {
+    /// `waitForExistence` polls about once a second, so it costs a full
+    /// second even when the element is already on screen. Across the suite
+    /// that was over half the runtime.
+    func waitUntilExists(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !exists {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return true
     }
 }

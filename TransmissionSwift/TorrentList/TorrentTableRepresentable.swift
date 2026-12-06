@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 import AppKit
 import SwiftUI
 import TransmissionCore
@@ -39,8 +43,9 @@ struct TorrentTableRepresentable: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let tableView = NSTableView()
-        tableView.rowHeight = 28
+        let tableView = TorrentTableView()
+        // System row height (Finder's list view), not a hardcoded one.
+        tableView.rowSizeStyle = .default
         tableView.usesAutomaticRowHeights = false
         tableView.allowsMultipleSelection = true
         tableView.allowsEmptySelection = true
@@ -51,14 +56,14 @@ struct TorrentTableRepresentable: NSViewRepresentable {
         // most want to widen. Once columns exceed the clip width, the
         // horizontal scroller takes over.
         tableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        // Inset style + alternating colors: rounded selection highlight and the
+        // Inset style + alternating colours: rounded selection highlight and the
         // zebra striping the SwiftUI Table used to provide.
         tableView.style = .inset
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.gridStyleMask = []
         tableView.floatsGroupRows = false
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
-        tableView.headerView = NSTableHeaderView()
+        tableView.headerView = SortingTableHeaderView()
         tableView.setAccessibilityIdentifier("torrents.table")
 
         // Column layout persistence: NSTableView autosaves order, widths and
@@ -71,6 +76,8 @@ struct TorrentTableRepresentable: NSViewRepresentable {
         // at its default on each launch.
         let coordinator = context.coordinator
         coordinator.tableView = tableView
+        coordinator.startDateRefresh()
+        tableView.onCopy = { [weak coordinator] in coordinator?.copySelectedNames() ?? false }
         for spec in TorrentTableColumns.all {
             let column = coordinator.makeColumn(from: spec)
             column.isHidden = spec.hiddenByDefault
@@ -214,6 +221,19 @@ struct TorrentTableRepresentable: NSViewRepresentable {
             self.onOpenMapping = onOpenMapping
         }
 
+        /// The date cells read "2 min. ago" from the row, so they age with no data
+        /// change to trigger a repaint. Repaint the visible rows once a minute, as
+        /// the inspector's `TimelineView` does; the loop ends with the coordinator.
+        func startDateRefresh() {
+            Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    guard let self, let tableView = self.tableView else { return }
+                    self.reloadVisibleRows(in: tableView)
+                }
+            }
+        }
+
         /// Single funnel for all row mutations. Selection is a separate concern
         /// restored by `syncSelectionFromBinding` after every update; an
         /// incremental diff can slot in here later without a redesign. The
@@ -228,8 +248,20 @@ struct TorrentTableRepresentable: NSViewRepresentable {
             switch update {
             case .none: return
             case .reload: tableView.reloadData()
+            case .reordered: reloadVisibleRows(in: tableView)
             case .refreshVisible: refreshVisibleCells(in: tableView)
             }
+        }
+
+        /// A sort that moves rows every tick (speed, progress, ETA) keeps the
+        /// same row set. Repaint the visible cells in place instead of tearing
+        /// down every cell view, which resets tooltips and hitches scrolling.
+        private func reloadVisibleRows(in tableView: NSTableView) {
+            let visible = tableView.rows(in: tableView.visibleRect)
+            guard visible.length > 0 else { return }
+            let rows = IndexSet(integersIn: visible.location..<(visible.location + visible.length))
+            let columns = IndexSet(integersIn: 0..<tableView.numberOfColumns)
+            tableView.reloadData(forRowIndexes: rows, columnIndexes: columns)
         }
 
         /// Mirrors external `store.list.selectedTorrentIDs` changes into the table,
@@ -270,6 +302,19 @@ struct TorrentTableRepresentable: NSViewRepresentable {
                 rows: rows,
                 displayedRows: displayedRows,
                 selection: selectionBinding.wrappedValue)
+        }
+
+        /// ⌘C while the table has focus copies the selected torrent names, one
+        /// per line, in table order. Returns false when nothing is selected so
+        /// the subclass can leave the pasteboard alone.
+        func copySelectedNames() -> Bool {
+            let selection = selectionBinding.wrappedValue
+            let names = displayedRows.filter { selection.contains($0.id) }.map(\.torrent.name)
+            guard !names.isEmpty else { return false }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(names.joined(separator: "\n"), forType: .string)
+            return true
         }
 
         @objc func doubleClicked(_ sender: Any?) {
@@ -320,12 +365,13 @@ struct TorrentTableRepresentable: NSViewRepresentable {
 
         private func populateRowMenu(_ menu: NSMenu, ids: [Torrent.ID]) {
             menu.removeAllItems()
-            let priorities = ids.compactMap { id in
-                displayedRows.first { $0.id == id }?.torrent.priority
+            let torrents = ids.compactMap { id in
+                displayedRows.first { $0.id == id }?.torrent
             }
             let specs = TorrentRowMenu.items(
                 ids: ids,
-                priorities: priorities,
+                priorities: torrents.map(\.priority),
+                startStop: StartStopAvailability(torrents),
                 actionsEnabled: actionsEnabled,
                 labelsSupported: labelsSupported,
                 mappings: mappings)
@@ -356,7 +402,8 @@ struct TorrentTableRepresentable: NSViewRepresentable {
             let openItem = { (mapping: OpenMapping) in
                 let title =
                     mapping.action == .finder
-                    ? "Reveal in \(mapping.name)" : "Open with \(mapping.name)"
+                    ? String(localized: .TorrentList.torrentListContextMenuRevealIn(app: mapping.name))
+                    : String(localized: .TorrentList.torrentListContextMenuOpenWith(app: mapping.name))
                 let symbol: String =
                     mapping.action == .finder ? "folder" : "arrow.up.right.square"
                 let item = NSMenuItem(
@@ -390,10 +437,13 @@ struct TorrentTableRepresentable: NSViewRepresentable {
                         submenu.addItem(priorityItem)
                         index += 1
                     }
-                    let container = NSMenuItem(title: "Priority", action: nil, keyEquivalent: "")
+                    let container = NSMenuItem(
+                        title: String(localized: .TorrentList.torrentListContextMenuPriorityMenu), action: nil,
+                        keyEquivalent: "")
                     container.image = NSImage(
                         systemSymbolName: "arrow.up.arrow.down",
-                        accessibilityDescription: "Priority")
+                        accessibilityDescription: String(
+                            localized: .TorrentList.torrentListContextMenuPriorityIconLabel))
                     container.submenu = submenu
                     // Every priority entry shares one enablement, so the first
                     // is representative of the whole submenu.
@@ -401,21 +451,25 @@ struct TorrentTableRepresentable: NSViewRepresentable {
                     menu.addItem(container)
                     continue
                 case .resume:
-                    let item = actionItem("Resume", "play.fill", .resume)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuResume), "play.fill", .resume)
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .pause:
-                    let item = actionItem("Pause", "pause.fill", .pause)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuPause), "pause.fill", .pause)
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .separator:
                     menu.addItem(.separator())
                 case .verify:
-                    let item = actionItem("Verify Local Data", "checkmark.shield", .verify)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuVerify), "checkmark.shield", .verify)
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .reannounce:
-                    let item = actionItem("Update Tracker", "megaphone", .reannounce)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuReannounce), "megaphone", .reannounce)
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .mapping(let mapping):
@@ -423,27 +477,33 @@ struct TorrentTableRepresentable: NSViewRepresentable {
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .editLabels:
-                    let item = actionItem("Edit Labels…", "tag", .editLabels)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuEditLabels), "tag", .editLabels)
                     item.tag = Self.editLabelsItemTag
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .setLocation:
-                    let item = actionItem("Set Location…", "folder", .setLocation)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuSetLocation), "folder", .setLocation)
                     item.tag = Self.setLocationItemTag
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .rename:
-                    let item = actionItem("Rename…", "pencil", .rename)
+                    let item = actionItem(
+                        String(localized: .TorrentList.torrentListContextMenuRename), "pencil", .rename)
                     item.tag = Self.renameItemTag
                     item.isEnabled = spec.isEnabled
                     menu.addItem(item)
                 case .remove:
                     menu.addItem(
-                        destructiveItem("Remove\u{2026}", "trash", .remove, spec.isEnabled))
+                        destructiveItem(
+                            String(localized: .TorrentList.torrentListContextMenuRemove), "trash", .remove,
+                            spec.isEnabled))
                 case .removeAndDeleteData:
                     menu.addItem(
                         destructiveItem(
-                            "Remove and Delete Data\u{2026}", "trash.fill", .removeAndDeleteData,
+                            String(localized: .TorrentList.torrentListContextMenuRemoveAndDelete), "trash.fill",
+                            .removeAndDeleteData,
                             spec.isEnabled))
                 }
                 index += 1
@@ -480,7 +540,18 @@ struct TorrentTableRepresentable: NSViewRepresentable {
 
         func makeColumn(from spec: TorrentTableColumnSpec) -> NSTableColumn {
             let column = NSTableColumn(identifier: spec.identifier)
-            column.headerCell = PaddedTableHeaderCell(textCell: spec.title)
+            let header = PaddedTableHeaderCell(textCell: String(localized: spec.headerTitle ?? spec.title))
+            if let symbol = spec.headerSymbol,
+                let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            {
+                let attachment = NSTextAttachment()
+                attachment.image = image
+                let title = NSMutableAttributedString(attachment: attachment)
+                title.append(NSAttributedString(string: " " + header.stringValue))
+                header.attributedStringValue = title
+            }
+            column.headerCell = header
+            column.headerToolTip = String(localized: spec.title)
             column.minWidth = spec.minWidth
             column.maxWidth = spec.maxWidth
             column.width = spec.idealWidth
@@ -501,27 +572,27 @@ struct TorrentTableRepresentable: NSViewRepresentable {
                 let submenu = NSMenu()
                 for spec in TorrentTableColumns.all where spec.group == group {
                     let item = NSMenuItem(
-                        title: spec.title,
+                        title: String(localized: spec.title),
                         action: #selector(TorrentTableRepresentable.Coordinator.toggleColumnVisibility(_:)),
                         keyEquivalent: "")
                     item.target = self
                     item.representedObject = spec.column.rawValue
                     submenu.addItem(item)
                 }
-                let groupItem = NSMenuItem(title: group.rawValue, action: nil, keyEquivalent: "")
+                let groupItem = NSMenuItem(title: group.title, action: nil, keyEquivalent: "")
                 groupItem.submenu = submenu
                 menu.addItem(groupItem)
             }
             menu.addItem(.separator())
             let hideItem = NSMenuItem(
-                title: "Hide This Column",
+                title: String(localized: .TorrentList.torrentListHeaderMenuHideColumn),
                 action: #selector(TorrentTableRepresentable.Coordinator.hideClickedColumn(_:)),
                 keyEquivalent: "")
             hideItem.target = self
             hideItem.tag = Self.hideColumnItemTag
             menu.addItem(hideItem)
             let resetItem = NSMenuItem(
-                title: "Reset Columns",
+                title: String(localized: .TorrentList.torrentListHeaderMenuResetColumns),
                 action: #selector(TorrentTableRepresentable.Coordinator.resetColumnsToDefaults(_:)),
                 keyEquivalent: "")
             resetItem.target = self
@@ -596,16 +667,16 @@ struct TorrentTableRepresentable: NSViewRepresentable {
             }
             guard let hideItem = menu.items.first(where: { $0.tag == Self.hideColumnItemTag }) else { return }
             guard let index = invokedHeaderColumnIndex(in: tableView) else {
-                hideItem.title = "Hide This Column"
+                hideItem.title = String(localized: .TorrentList.torrentListHeaderMenuHideColumn)
                 hideItem.representedObject = nil
                 hideItem.isEnabled = false
                 return
             }
             let column = tableView.tableColumns[index]
             let title =
-                TorrentTableColumns.all.first(where: { $0.identifier == column.identifier })?.title
-                ?? column.identifier.rawValue
-            hideItem.title = "Hide “\(title)”"
+                TorrentTableColumns.all.first(where: { $0.identifier == column.identifier })
+                .map { String(localized: $0.title) } ?? column.identifier.rawValue
+            hideItem.title = String(localized: .TorrentList.torrentListHeaderMenuHideNamedColumn(column: title))
             hideItem.representedObject = column.identifier.rawValue
             hideItem.isEnabled = !column.isHidden && visibleCount > 1
         }
@@ -676,6 +747,17 @@ extension TorrentTableRepresentable.Coordinator: NSTableViewDataSource {
         displayedRows.count
     }
 
+    /// Dragging a row out yields its magnet link, so torrents can be dropped
+    /// into another client, a browser or a note.
+    func tableView(
+        _ tableView: NSTableView, pasteboardWriterForRow row: Int
+    ) -> NSPasteboardWriting? {
+        guard displayedRows.indices.contains(row) else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(displayedRows[row].torrent.magnetURI, forType: .string)
+        return item
+    }
+
     func tableView(
         _ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int
     ) -> Any? {
@@ -684,6 +766,16 @@ extension TorrentTableRepresentable.Coordinator: NSTableViewDataSource {
 }
 
 extension TorrentTableRepresentable.Coordinator: NSTableViewDelegate {
+    /// Native type-ahead: typing a torrent's name jumps to it. The table is
+    /// cell-view based, so `objectValueFor` is nil and this is the only way to
+    /// give AppKit a string to match.
+    func tableView(
+        _ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int
+    ) -> String? {
+        guard displayedRows.indices.contains(row) else { return nil }
+        return displayedRows[row].torrent.name
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard displayedRows.indices.contains(row), let tableColumn,
             let column = TransmissionCore.TableColumn(rawValue: tableColumn.identifier.rawValue)
@@ -715,10 +807,8 @@ extension TorrentTableRepresentable.Coordinator: NSTableViewDelegate {
     }
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        // Snapshot replay is read-only: still render the persisted sort
-        // indicator, but don't forward a user sort attempt to the store, where
-        // it would persist `tablePreferences` to the real UserDefaults.
-        guard actionsEnabled, !isNormalizingSortDescriptors else { return }
+        // Snapshot replay sorts too: its store keeps the preference in memory.
+        guard !isNormalizingSortDescriptors else { return }
         // AppKit promotes the clicked column to PRIMARY, keeping older entries
         // as secondaries. This is a single-sort table: collapse to the primary
         // before resolving it (the `.last` of that list was the original bug —
@@ -813,5 +903,51 @@ private final class DestructiveMenuItem: NSMenuItem {
         attributedTitle = NSAttributedString(
             string: title,
             attributes: [.foregroundColor: color])
+    }
+}
+
+/// The table's ⌘C. The Edit menu's Copy action travels the responder chain, so
+/// this only wins while the table has focus; text fields keep their own copy.
+/// The selector is spelled `copy:` explicitly rather than as `copy(_:)` to
+/// avoid colliding with `NSObject.copy()`.
+private final class TorrentTableView: NSTableView {
+    var onCopy: (() -> Bool)?
+
+    @objc(copy:) func copySelectedTorrents(_ sender: Any?) {
+        _ = onCopy?()
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copySelectedTorrents(_:)) {
+            return !selectedRowIndexes.isEmpty
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+}
+
+/// A header where every click sorts, however fast. AppKit treats a header click
+/// with a click count of 2 as a double click and sends it to the table's
+/// `doubleAction` (which opens the inspector for rows) instead of sorting, so
+/// quick clicks alternated between flipping the sort and doing nothing.
+final class SortingTableHeaderView: NSTableHeaderView {
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: Self.singleClick(event))
+    }
+
+    /// `event` with its click count reset to 1; unchanged when it already is.
+    static func singleClick(_ event: NSEvent) -> NSEvent {
+        guard event.clickCount > 1,
+            let single = NSEvent.mouseEvent(
+                with: event.type,
+                location: event.locationInWindow,
+                modifierFlags: event.modifierFlags,
+                timestamp: event.timestamp,
+                windowNumber: event.windowNumber,
+                context: nil,
+                eventNumber: event.eventNumber,
+                clickCount: 1,
+                pressure: event.pressure)
+        else { return event }
+        return single
     }
 }
