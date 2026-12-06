@@ -29,10 +29,14 @@ struct TorrentCellContentTests {
         let torrent = makeTableTorrent(progress: 0.42)
         let content = TorrentCellContent.make(
             for: .progress, row: TorrentRowDisplay(torrent), downloadDirectoryBase: nil)
+        // The percent follows the user's locale ("42 %" in French), so the
+        // expectation formats the same way instead of pinning en_US copy.
+        let percent = torrent.displayProgress.formatted(
+            .percent.precision(.fractionLength(0)))
         #expect(content.shape == .progress)
         #expect(content.progressValue == 0.42)
-        #expect(content.percentText == "42%")
-        #expect(content.accessibilityLabel == "42%")
+        #expect(content.percentText == percent)
+        #expect(content.accessibilityLabel == percent)
         #expect(content.progressTint == torrent.status.nsDisplayColor)
     }
 
