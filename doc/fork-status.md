@@ -15,15 +15,17 @@ mock-first UI slices.
   native-column inspector window, reconnection, magnet drag-out, i18n with
   String Catalogs, MPL-2.0) merged **conflict-free**.
 - Fork features live on `feature/*` branches built on top of merged `main`,
-  one porting concern per branch. Current: `feature/peers-columns-port-v2`
-  (the v0.7.2-era `feature/peers-columns-port` is the pre-0.9.0 archive of the
-  same ports; the six commits were cherry-picked onto the 0.9.0 base).
+  one porting concern per branch, and are merged back into `main` once
+  validated — `main` is the fork's full version. `feature/peers-columns-port-v2`
+  merged in `27f8518` (Dec 2026); the v0.7.2-era branches are pre-0.9.0
+  archives. Lesson on record: build test apps from `main`, not from a
+  feature branch mid-flight.
 - Branch protection on `main`: force-push and deletion blocked, direct pushes
   allowed, no PR requirement (`enforce_admins` on). Anti-accident only.
 
 ## What this fork carries on top of upstream
 
-All on `feature/peers-columns-port`, one commit each:
+All merged into `main` (via `feature/peers-columns-port-v2`), one commit each:
 
 | Change | Rationale |
 |---|---|
